@@ -170,7 +170,7 @@ function draw(keepList) {
     b.setAttribute("aria-pressed", c === cat); b.id = "cat-" + c;
     b.onclick = () => { cat = c; draw(); $("cat-" + c)?.focus({preventScroll: true}); $("rtitle").scrollIntoView({behavior: calm() ? "auto" : "smooth"}); }; return b;
   });
-  const all = [...CATS.keys()], sets = [["Hawker centres and coffee shops", chips(all.slice(STALLS_FROM))], ["Restaurants and shops", chips(all.slice(0, STALLS_FROM))]];
+  const all = [...CATS.keys()], sets = [["Restaurants and shops", chips(all.slice(0, STALLS_FROM))], ["Hawker centres and coffee shops", chips(all.slice(STALLS_FROM))]];
   $("cats").replaceChildren(...chips([null]), ...sets.filter(s => s[1].length).flatMap(([t, cs]) => [el("h3", t), ...cs]));
   $("rtitle").textContent = total ? `${total.toLocaleString()} ${cat === null ? "places to eat" : "for " + CATS[cat]}` : "Nothing found here";
   $("any").disabled = !total; $("openwheel").disabled = !wheelCats(true).length && !wheelCats(false).length;

@@ -29,7 +29,7 @@ f.onload = async () => { try {
   $("openwheel").click(); const hawker = names(); $("wrest").click(); const rest = names();
   ok("hawker and restaurant wheels are separate", hawker.length > 3 && rest.length > 3 && !hawker.some(x => rest.includes(x)));
   ok("no drinks or desserts on either", ![...hawker, ...rest].some(x => /dessert|\btea|cafe|drink/i.test(x)));
-  ok("groups listed apart", d.querySelectorAll("#cats h3").length === 2);
+  ok("restaurants listed above hawker food", [...d.querySelectorAll("#cats h3")].map(h => h.textContent[0]).join("") === "RH");
   $("wstalls").click(); const slices2 = d.querySelectorAll("#wheel text");
   $("spin").click(); await wait(4500);
   const won = $("land").textContent.slice(0, -1), turn = +$("wheel").style.transform.match(/[\d.]+/)[0];
