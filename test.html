@@ -1,0 +1,37 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Makan where checks</title>
+<!-- Serve the folder (python -m http.server) and open this page: every line should say PASS. -->
+<pre id="out"></pre><iframe id="f" style="width:400px;height:900px"></iframe>
+<script>
+const f = document.getElementById("f"), wait = ms => new Promise(r => setTimeout(r, ms));
+const ok = (name, good) => document.getElementById("out").append((good ? "PASS " : "FAIL ") + name + "\n");
+f.onload = async () => { try {
+  const d = f.contentDocument, $ = id => d.getElementById(id), chip = t => [...d.querySelectorAll("#cats button")].find(b => b.textContent.startsWith(t));
+  const total = () => parseInt($("rtitle").textContent.replace(/,/g, ""));
+  await wait(800);
+  ok("opens with places nearby", d.querySelectorAll("#results details").length > 5);
+  chip("Japanese").click();
+  const n = parseInt(chip("Japanese").querySelector("small").textContent);
+  ok("cuisine count matches results", $("rtitle").textContent === `${n} for Japanese`);
+  ok("nearest groups open with stalls", d.querySelector("#results details").open && d.querySelector("#results li"));
+  $("find").value = "Maxwell Food Centre"; $("find").onchange();
+  ok("search shows only that centre", d.querySelectorAll("#results details").length === 1 && $("onlyname").textContent === "Maxwell Food Centre");
+  const before = total(); d.querySelector("#results li button").click();
+  ok("hide removes a stall", total() === before - 1 && !$("unhide").hidden);
+  $("unhide").click(); ok("bring back restores it", total() === before);
+  $("any").click(); ok("random stall", !$("pick").hidden && $("pmap").href.includes("Maxwell"));
+  ok("every stall has a menu link", $("pmenu").href.startsWith("http") && [...d.querySelectorAll("#results li")].every(li => /^https?:/.test(li.querySelector(".menu").href)));
+  $("openwheel").click(); const slices = d.querySelectorAll("#wheel text");
+  ok("wheel has the nearby cuisines", slices.length > 5 && slices.length <= d.querySelectorAll("#cats button").length - 1);
+  ok("no drinks or desserts on the wheel", ![...slices].some(s => /dessert|tea|cafe/i.test(s.textContent)));
+  $("spin").click(); await wait(4500);
+  const won = $("land").textContent.slice(0, -1), turn = +$("wheel").style.transform.match(/[\d.]+/)[0];
+  ok("pointer sits on the winning slice", slices[Math.floor((360 - turn % 360) / (360 / slices.length))].textContent === won);
+  $("see").click(); ok("winner filters the list", $("rtitle").textContent.endsWith("for " + won) && !$("dlg").open);
+  $("clear").click(); chip("Anything").click(); const a = total();
+  $("street").click(); await wait(1500); const b = total(); ok("street shops add more", b > a);
+  $("radius").value = "500"; $("radius").onchange(); ok("smaller distance, fewer places", total() < b);
+  $("find").value = "zzzz"; $("find").onchange(); ok("unknown place explained", $("status").textContent.includes("zzzz"));
+  ok("no sideways scroll", d.documentElement.scrollWidth <= 400);
+} catch (e) { ok("threw " + e.stack, false); } ok("finished", true); };
+f.src = "index.html";
+</script>

@@ -1,0 +1,407 @@
+"""Rebuild data.js (malls, hawker centres, their food) and shops.js (food elsewhere).
+Usage: python tools/build_data.py [--refresh]      (--refresh first needs: pip install overturemaps)
+Sources: Overture Maps places, OpenStreetMap, NEA hawker centres (data.gov.sg). Cached in tools/raw/.
+Shops listed in closed.txt are left out."""
+import json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request
+from collections import Counter, defaultdict
+from datetime import date, timedelta
+from math import cos, hypot, radians
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "tools" / "raw"
+REFRESH = "--refresh" in sys.argv
+SERVERS = ["https://overpass.kumi.systems/api/interpreter", "https://overpass-api.de/api/interpreter"]
+SG = 'area["ISO3166-1"="SG"][admin_level=2]->.sg;'
+BOX = "(1.22,103.6,1.475,104.05)"
+HAWKER_API = "https://api-open.data.gov.sg/v1/public/api/datasets/d_4a086da0a5553be1d89383cd90d07ecd/poll-download"
+# Malls that OpenStreetMap maps as plain buildings rather than shop=mall.
+EXTRA = ("PLQ Mall|Paya Lebar Quarter.*|Chinatown Point|People's Park (Complex|Centre)|HarbourFront Centre|"
+         "Our Tampines Hub|Heartbeat ?@ ?Bedok|Capitol Singapore|Bukit Timah Plaza|Tanglin Place|"
+         "Golden Mile Tower|Wisma Geylang Serai|Vision Exchange")
+QUERIES = {
+    "food": f"""[out:json][timeout:90];{SG}(nwr["shop"="mall"]["name"](area.sg);
+nwr["amenity"~"^(restaurant|cafe|fast_food|food_court)$"]["name"](area.sg);
+nwr["shop"~"^(bakery|bubble_tea|pastry|confectionery)$"]["name"](area.sg););out geom;""",
+    "extra": f'[out:json][timeout:60];(way["building"]["name"~"^({EXTRA})$"]{BOX};relation["building"]["name"~"^({EXTRA})$"]{BOX};);out geom;',
+}
+# Malls missing from OpenStreetMap, located by postcode.
+BY_POSTCODE = {
+    "Jelita Shopping Centre": "278628", "Oasis Terraces": "820681", "Punggol Coast Mall": "829913",
+    "Anchorvale Village": "540339", "Hougang Village": "530681", "The Rail Mall": "678040", "Teck Whye Shopping Centre": "680145",
+    "Holland Road Shopping Centre": "278967", "DUO Galleria": "189356", "New Bahru": "239351", "CHIJMES": "187996",
+    "Woods Square": "737737", "The Grandstand": "287994", "Marina Bay Financial Centre": "018982", "Clarke Quay": "179020",
+    "Resorts World Sentosa": "098269", "Cross Street Exchange": "048423", "China Square Central": "048660",
+    "Raffles Xchange": "048618", "Dhoby Ghaut Xchange": "238826", "City Gate": "199597", "East Village": "487048",
+    "NEWest": "128020", "UE Square": "239917", "Westway": "117867", "KAP Mall": "598332", "Bedok Shopping Complex": "469560",
+    "Grantral Mall @ MacPherson": "368242", "Robertson Walk": "237995",
+    "Kitchener Complex": "200809", "Kensington Square": "537846", "Hougang Rivercourt": "530377",
+    "Dunearn Village": "589472", "Capital Square": "049482", "Pandan Gardens Mall": "600416",
+    "Woodlands Glen Shopping Centre": "730573", "Fu Lu Shou Complex": "188425", "Golden Landmark Shopping Complex": "188061",
+    "Redhill Mall": "150080", "Empress Mall": "260008", "Balestier Hill Shopping Centre": "300001",
+    "Tanglin Shopping Centre": "247909", "Siglap Centre": "455871", "Katong Point": "427664", "Pasir Ris West Plaza": "510735",
+    "Woodlands Mart": "730768", "OUE Link": "049325", "Selegie Centre": "188332", "Bendemeer Mall": "330025",
+}
+RENAME = {"Jewel Changi Basement": "Jewel Changi Airport", "Simei Plaza /Blk 248": "Simei Plaza", "Liat Tower": "Liat Towers",
+          "Bukit Timah Shopping Center": "Bukit Timah Shopping Centre", "PARKTOWN": "Parktown", "Great World City": "Great World", "Bugis Plus": "Bugis+",
+          "Paya Lebar Quarter Retail Mall": "PLQ Mall", "imall": "iMall"}
+NOT_MALLS = {"Duo Residences", "Knightsbridge", "Orchard Building", "Bencoolen", "Old Airport Road Food Centre & Shopping Mall"}
+
+CATS = ["Chinese", "Rice & roast meats", "Noodles", "Hotpot & BBQ", "Seafood", "Malay & Indonesian", "Indian", "Japanese",
+        "Korean", "Thai", "Vietnamese", "Western", "Pizza & pasta", "Burgers & fast food", "Vegetarian", "Middle Eastern",
+        "Local snacks", "Cafe & bakery", "Dessert", "Bubble tea & drinks", "Food court & kopitiam", "Other"]
+C = {c: i for i, c in enumerate(CATS)}
+# (cuisine, pattern, what it sells). Read from the shop's name first; first match wins. None = use the matched words.
+WORDS = [(C[c], re.compile(p, re.I), h) for c, p, h in [
+    ("Food court & kopitiam", r"food ?court|food ?hall|\bkoufu\b|kopitiam|food republic|food junction|food ?fare|cantine by|eating house|coffee ?shop|咖啡店", "Mixed stalls"),
+    ("Vegetarian", r"vegetarian|vegan|素食|斋", "Vegetarian food"),
+    ("Bubble tea & drinks", r"bubble tea|\bliho\b|gong cha|\bkoi\b|chagee|milksha|playmade|each a cup|r&b tea|chicha|heytea|mixue|奶茶|tiger sugar", "Bubble tea"),
+    ("Bubble tea & drinks", r"\bjuice|sugar ?cane|smoothie|\bboost\b|\bdrinks?\b|beverage|饮料|水果", "Drinks and juice"),
+    ("Dessert", r"dessert|chendol|cendol|ice ?kachang|tau ?huay|beancurd|bean curd|gelato|ice ?cream|yogurt|yoghurt|llao|cheng tng|ah balling|waffle|甜品|豆花|汤圆", "Desserts"),
+    ("Rice & roast meats", r"chicken rice|鸡饭|雞飯", "Chicken rice"),
+    ("Rice & roast meats", r"\broast(ed)?\b|char siew|siew mei|烧腊|燒臘|duck rice|鸭饭|braised duck|卤鸭", "Roast meats, duck rice"),
+    ("Rice & roast meats", r"economic|mixed (veg|rice)|cai ?png|cai ?fan|菜饭|杂菜|curry rice|咖喱饭|fried rice|claypot rice|煲仔饭", "Rice with dishes"),
+    ("Malay & Indonesian", r"nasi lemak|椰浆饭", "Nasi lemak"),
+    ("Malay & Indonesian", r"nasi|padang|penyet|satay|warung|mee rebus|ikan bakar|mee soto|\bsoto\b|lontong|malay|indonesia|muslim|makcik|warong|geprek|bakso", None),
+    ("Indian", r"biryani|briyani|\broti\b|prata|murtabak|tandoor|thosai|dosa|ananda bhavan|saravana|komala|indian|punjab|masala|印度", None),
+    ("Korean", r"korea|bibim|seoul|kimchi|bulgogi|韩国|nene chicken|jinjja|bonchon", "Korean food"),
+    ("Japanese", r"ramen|udon|soba|sushi|donburi|tempura|yakitori|izakaya|tonkatsu|omakase|teppanyaki|yakiniku|unagi|\bdon don\b|yoshinoya|ichiban|sukiya|日本", None),
+    ("Thai", r"\bthai|tom ?yum|mookata|泰国", "Thai food"),
+    ("Vietnamese", r"vietnam|\bpho\b|banh mi|越南", "Vietnamese food"),
+    ("Hotpot & BBQ", r"hot ?pot|steamboat|\bmala\b|ma la|麻辣|火锅|haidilao|shabu|barbecue|\bbbq\b|烧烤|xiang guo|香锅", "Hotpot, mala or barbecue"),
+    ("Noodles", r"laksa|bak chor mee|wanton|wonton|wan tan|k[uw]a?y teow|hokkien mee|char kway teow|prawn mee|lor mee|ban mian|yong tau foo|yong tau fu|hor fun|kway chap|mee pok|bee hoon|fishball|fish ball|kolo mee|\bnoodles?|[面麵粉]", None),
+    ("Seafood", r"seafood|\bcrabs?\b|fish soup|fish head|stingray|oyster|prawn|海鲜|鱼", None),
+    ("Local snacks", r"popiah|rojak|carrot cake|chwee kueh|curry puff|old chang kee|\bkueh|\bpau\b|you tiao|toast|dim sum|点心|ya kun|killiney|chee cheong fun|goreng pisang|fritter|薄饼", None),
+    ("Pizza & pasta", r"pizza|pasta|trattoria|osteria|ristorante|saizeriya", None),
+    ("Burgers & fast food", r"burger|mcdonald|\bkfc\b|subway|jollibee|popeyes|texas chicken|wingstop|long john|shake shack|carl's jr|four fingers|4fingers|fried chicken", None),
+    ("Western", r"western|steak|\bgrill|bistro|fish ?& ?co|astons|swensen|jack's place|chicken chop|西餐", "Western food"),
+    ("Middle Eastern", r"kebab|shawarma|turkish|\barab(ic|ian)?\b|lebanese", None),
+    ("Chinese", r"porridge|congee|粥|bak kut teh|肉骨茶|dumpling|zi char|tze char|煮炒|\bsoup\b|teochew|sichuan|hunan|claypot|crystal jade|din tai fung|paradise dynasty|dian xiao er", None),
+    ("Cafe & bakery", r"coffee|cafe|café|bakery|bakes?\b|cake|pastry|starbucks|breadtalk|patisserie|\bbread\b|donut|croissant|\btea\b", None),
+]]
+# Overture type or OpenStreetMap cuisine -> cuisine, used when the name says nothing.
+TYPES = [(C[c], re.compile(p)) for c, p in [
+    ("Food court & kopitiam", r"food_court|cafeteria"), ("Vegetarian", r"vegetarian|vegan"),
+    ("Bubble tea & drinks", r"bubble_tea|juice|smoothie"), ("Dessert", r"dessert|ice_cream|gelato|yogurt|chocolat|candy|cupcake|confectionery"),
+    ("Korean", r"korean"), ("Japanese", r"japanese|sushi|ramen|udon"), ("Thai", r"thai"), ("Vietnamese", r"vietnam"),
+    ("Hotpot & BBQ", r"hot_?pot|barbecue"), ("Malay & Indonesian", r"malay|indonesian|halal"), ("Indian", r"indian|bangladesh|pakistan"),
+    ("Pizza & pasta", r"pizza|italian|pasta"), ("Burgers & fast food", r"burger|fast_food|chicken_wings|hot_dog|fried_chicken|filipino|sandwich"),
+    ("Middle Eastern", r"middle_eastern|turkish|kebab|lebanese|persian|arab|mediterranean"), ("Seafood", r"seafood|fish"), ("Noodles", r"noodle"),
+    ("Chinese", r"chinese|cantonese|sichuan|hunan|fujian|dim_sum|dumpling|taiwan|hong_kong|soup"), ("Rice & roast meats", r"^chicken"),
+    ("Western", r"western|american|french|steak|european|german|spanish|tapas|mexican|grill|gastropub|bistro|australian|swiss|brazil|greek|diner|salad|international"),
+    ("Cafe & bakery", r"cafe|bakery|coffee|tea_room|bagel|donut|pancake|brunch|delicatessen|pastry"),
+    ("Local snacks", r"singaporean|local|snack"),
+]]
+NOT_FOOD = re.compile(r"\bclosed\b|^moved to|catering|canteen|\bschool\b|\batm\b|\bclinic|pte\.? ltd|supermarket|fairprice|cold storage|sheng siong|7-eleven|cheers|vending|"
+                      r"singapore \d{6}|\bmarket$|hawker cent|food cent|market (&|and) food|\bmall$|shopping cent", re.I)
+BAR = re.compile(r"(^|_)(bar|pub|lounge|brewery|winery|distillery|speakeasy|beer_garden|internet_cafe|coffee_roastery)$")
+
+
+def get(url, data=None):
+    return urllib.request.urlopen(urllib.request.Request(url, data, {"User-Agent": "food-randomiser-build/1.0"}), timeout=100).read()
+
+
+def osm(name):
+    f = RAW / f"{name}.json"
+    if REFRESH or not f.exists():
+        for i, url in enumerate(SERVERS * 2):  # one request at a time: these free servers refuse parallel ones
+            if i >= len(SERVERS):
+                time.sleep(15)
+            try:
+                raw = get(url, urllib.parse.urlencode({"data": QUERIES[name]}).encode())
+                data = json.loads(raw)
+                # Overpass reports its own timeouts as a "remark" on a partial 200 response.
+                if data.get("remark") or not data["elements"]:
+                    raise RuntimeError(data.get("remark") or "empty answer")
+                f.write_bytes(raw)
+                break
+            except Exception as e:
+                print(f"{name}: {url} failed: {e}", file=sys.stderr)
+        else:
+            raise SystemExit(f"Could not download {name}")
+    return json.loads(f.read_text("utf-8"))["elements"]
+
+
+def hawkers():
+    f = RAW / "hawker.json"
+    if REFRESH or not f.exists():
+        f.write_bytes(get(json.loads(get(HAWKER_API))["data"]["url"]))
+    return json.loads(f.read_text("utf-8"))["features"]
+
+
+def overture():
+    """Rows of [name, type, confidence, address, postcode, lon, lat, is food, last confirmed, web page] for Singapore."""
+    slim, full = RAW / "overture.json", RAW / "overture_full.jsonl"
+    if REFRESH or not slim.exists():
+        if REFRESH or not full.exists():
+            subprocess.run(["overturemaps", "download", "--bbox=103.6,1.2,104.05,1.475", "-f", "geojsonseq", "--type=place", "-o", str(full)], check=True)
+        rows = []
+        with full.open(encoding="utf-8") as fh:
+            for line in fh:
+                g = json.loads(line)
+                p = g["properties"]
+                a = (p.get("addresses") or [{}])[0]
+                t = p.get("taxonomy") or {}
+                if a.get("country") == "SG" and p.get("operating_status") in (None, "open"):
+                    rows.append([p["names"]["primary"], t.get("primary") or "", round(p["confidence"], 2), a.get("freeform") or "",
+                                 a.get("postcode") or "", *g["geometry"]["coordinates"], "food_and_drink" in (t.get("hierarchy") or []),
+                                 max((s.get("update_time") or "")[:10] for s in p["sources"] if s["dataset"] != "Overture"),
+                                 web_page(*(p.get("websites") or []), *(p.get("socials") or []))])
+        slim.write_text(json.dumps(rows, ensure_ascii=False), "utf-8")
+        full.unlink()
+        Path(f"{full}.state").unlink(missing_ok=True)
+    return json.loads(slim.read_text("utf-8"))
+
+
+def web_page(*urls):
+    """The first usable link. These are typed in by strangers, so anything but plain http(s) is dropped."""
+    return next((u for u in urls if re.fullmatch(r"https?://[\w-]+(\.[\w-]+)+([/?#:][^\s<>\"]*)?", u or "")), "")
+
+
+def rings(e):
+    if e["type"] == "node":
+        return []
+    if e["type"] == "way":
+        return [[(p["lon"], p["lat"]) for p in e["geometry"]]]
+    segs = [[(p["lon"], p["lat"]) for p in m["geometry"]] for m in e.get("members", [])
+            if m.get("role") != "inner" and m.get("geometry")]
+    out = []
+    while segs:  # join the relation's pieces into closed outlines
+        r = segs.pop()
+        while r[0] != r[-1]:
+            for i, s in enumerate(segs):
+                if r[-1] in (s[0], s[-1]):
+                    r = r + (s if s[0] == r[-1] else s[::-1])[1:]
+                    del segs[i]
+                    break
+            else:
+                break
+        out.append(r)
+    return out
+
+
+def inside(x, y, r):
+    hit = False
+    for (a, b), (c, d) in zip(r, r[1:] + r[:1]):
+        if (b > y) != (d > y) and x < (c - a) * (y - b) / (d - b) + a:
+            hit = not hit
+    return hit
+
+
+def point(e):
+    if e["type"] == "node":
+        return e["lon"], e["lat"]
+    b = e["bounds"]
+    return (b["minlon"] + b["maxlon"]) / 2, (b["minlat"] + b["maxlat"]) / 2
+
+
+def metres(x1, y1, x2, y2):
+    return hypot((x1 - x2) * cos(radians(1.35)), y1 - y2) * 111320
+
+
+def title(s):
+    return " ".join(s.split())
+
+
+def classify(name, kind):
+    """(cuisine index, short description of what they sell)"""
+    for c, rx, hint in WORDS:
+        m = rx.search(name)
+        if m:
+            h = hint or m[0].strip().lower()
+            return c, (h[0].upper() + h[1:]) if h.isascii() else CATS[c]
+    for c, rx in TYPES:
+        if rx.search(kind):
+            words = re.sub(r"_(restaurant|shop|stand)$", "", kind.split(";")[0]).replace("_", " ").strip()
+            return c, words[:1].upper() + words[1:]
+    return C["Other"], "Asian food" if "asian" in kind else ""
+
+
+def key(name, venue=""):
+    """Spelling-insensitive form used to spot the same shop in two sources."""
+    s = name.lower().replace(venue.lower(), " ") if venue else name.lower()
+    s = re.sub(r"\(.*?\)|@.*|\bsingapore\b|\brestaurant\b|\bthe\b|&|\band\b", " ", s)
+    return re.sub(r"[\W_]+", "", s) or re.sub(r"[\W_]+", "", name.lower())
+
+
+def hawker_name(s):
+    """'Old Airport Road Blk 51 (51 Old Airport Road Food Centre)' -> the name people use."""
+    m = re.fullmatch(r"(.*?)\s*\((.*)\)", title(s))
+    n = (m[2].split("/")[0] if "Blk" in m[1] else m[1]) if m else title(s)
+    return n if re.search(r"market|cent(re|er)|makan|hawker", n, re.I) else n + " Hawker Centre"
+
+
+def plain(s):
+    """Lower-case words without accents or punctuation, for matching closed.txt."""
+    s = unicodedata.normalize("NFKD", s.lower().replace("\u2019", "'"))
+    return " ".join(re.findall(r"\w+", "".join(c for c in s if not unicodedata.combining(c)).replace("'", "")))
+
+
+def closed_list():
+    out = []
+    for line in (ROOT / "closed.txt").read_text("utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            name, _, venue = line.partition("|")
+            out.append((plain(name), plain(venue)))
+    return out
+
+
+def is_closed(name, venue, closed):
+    n = plain(name).removeprefix("the ") + " "
+    return any(n.startswith(c + " ") and v in ("", plain(venue)) for c, v in closed)
+
+
+def drop_replaced(food):
+    """Where a mall unit is listed under two or three names, drop the doubtful ones if another is near certain."""
+    units = defaultdict(list)
+    for k, f in food.items():
+        if f[3]:
+            units[f[3]].append(k)
+    gone = [k for ks in units.values() if 2 <= len(ks) <= 3 and all(food[k][1] != C["Food court & kopitiam"] for k in ks)
+            and max(food[k][4] for k in ks) >= 0.95 for k in ks if food[k][4] < 0.9]
+    for k in gone:
+        del food[k]
+    return len(gone)
+
+
+class Venue:
+    def __init__(self, name, kind, x, y, codes=(), outline=(), stalls=0):
+        self.name, self.kind, self.x, self.y, self.stalls = name, kind, x, y, stalls
+        self.codes, self.outline, self.food = set(codes), list(outline), {}
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # shop names include Chinese, which a Windows log file rejects
+    RAW.mkdir(exist_ok=True)
+    food, extra, places = osm("food"), osm("extra"), overture()
+    is_mall = lambda e: e["tags"].get("shop") == "mall"
+    at_code = defaultdict(list)
+    for p in places:
+        if len(p[4]) == 6:
+            at_code[p[4]].append((p[5], p[6]))
+    mid = lambda v: sorted(v)[len(v) // 2]
+    centre = lambda pts: (mid([a for a, _ in pts]), mid([b for _, b in pts]))
+
+    malls = {}
+    for e in [e for e in food if is_mall(e)] + extra:
+        n = title(e["tags"].get("name:en") or e["tags"]["name"])
+        n = RENAME.get(n, n)
+        if n in NOT_MALLS:
+            continue
+        v = malls.setdefault(n.lower(), Venue(n, 0, *point(e)))
+        v.outline += rings(e)
+        if re.fullmatch(r"\d{6}", e["tags"].get("addr:postcode", "")):
+            v.codes.add(e["tags"]["addr:postcode"])
+    for n, code in BY_POSTCODE.items():
+        v = malls.setdefault(n.lower(), Venue(n, 0, *centre(at_code[code])))
+        v.codes.add(code)
+    venues = list(malls.values())
+
+    centres = [Venue(hawker_name(f["properties"]["NAME"]), 1, *f["geometry"]["coordinates"][:2], [f["properties"]["ADDRESSPOSTALCODE"] or ""],
+                     stalls=f["properties"]["NUMBER_OF_COOKED_FOOD_STALLS"] or 0)
+               for f in hawkers() if f["properties"]["STATUS"] != "Under Construction"]
+    # The official file lags behind openings, so add newer centres that volunteers have mapped.
+    for e in food:
+        n = title(e["tags"].get("name:en") or e["tags"]["name"])
+        x, y = point(e)
+        if e["tags"].get("amenity") == "food_court" and re.search(r"hawker cent|(market|food cent).*food cent", n, re.I) \
+                and all(metres(x, y, v.x, v.y) > 200 for v in centres):
+            print("newer hawker centre:", n)
+            centres.append(Venue(n, 1, x, y, [e["tags"].get("addr:postcode", "")]))
+    venues += centres
+
+    # A postcode belongs to a mall when most places using it stand inside the mall's outline.
+    boxes = [(v, r, min(x for x, _ in r), max(x for x, _ in r), min(y for _, y in r), max(y for _, y in r)) for v in venues for r in v.outline]
+    boxes.sort(key=lambda b: (b[3] - b[2]) * (b[5] - b[4]))  # smallest first, so the most specific outline wins
+    def outline_at(x, y):
+        return next((v for v, r, x0, x1, y0, y1 in boxes if x0 <= x <= x1 and y0 <= y <= y1 and inside(x, y, r)), None)
+    taken = {c for v in venues for c in v.codes}
+    for code, pts in at_code.items():
+        if code not in taken and len(pts) >= 4:
+            v, k = Counter(outline_at(x, y) for x, y in pts).most_common(1)[0]
+            if v and k >= 0.6 * len(pts):
+                v.codes.add(code)
+    by_code = defaultdict(list)
+    for v in venues:
+        for c in v.codes - {""}:
+            by_code[c].append(v)
+
+    def home(x, y, code):
+        near = [v for v in by_code.get(code, []) if metres(x, y, v.x, v.y) < 400]
+        if near:
+            return max(near, key=lambda v: (v.kind, -metres(x, y, v.x, v.y)))  # a hawker centre beats the mall around it
+        v = outline_at(x, y)
+        if v:
+            return v
+        v = min(centres, key=lambda v: metres(x, y, v.x, v.y))
+        return v if metres(x, y, v.x, v.y) < 35 else None
+
+    # Shops nobody has confirmed for a year, or that Overture doubts still exist, are often closed.
+    # Not so for hawker stalls, which rarely update a listing, so those only go when something says they closed.
+    year_ago = str(date.fromisoformat(max(p[8] for p in places)) - timedelta(days=365))
+    closed, shut = closed_list(), set()
+    rows = [(title(p[0]), p[1], p[3], p[4], p[5], p[6], p[2], p[9], p[2] < 0.7 or p[8] < year_ago) for p in places
+            if p[7] and p[2] >= 0.55 and not BAR.search(p[1])]
+    for e in food:
+        t = e["tags"]
+        if not is_mall(e) and (t.get("amenity") in ("restaurant", "cafe", "fast_food", "food_court") or t.get("shop") in ("bakery", "bubble_tea", "pastry", "confectionery")):
+            kind = "food_court" if t.get("amenity") == "food_court" else t.get("cuisine") or t.get("shop") or t["amenity"]
+            rows.append((title(t.get("name:en") or t["name"]), kind, t.get("addr:unit", ""), t.get("addr:postcode", ""), *point(e), 0.9,
+                         web_page(t.get("website"), t.get("contact:website"), t.get("contact:facebook")), False))
+    names = {key(v.name) for v in venues}
+    street = {}
+    for name, kind, addr, code, x, y, conf, web, doubtful in rows:
+        if NOT_FOOD.search(name) or key(name) in names or len(name) > 70:
+            continue
+        v = home(x, y, code)
+        if doubtful and not (v and v.kind):
+            continue
+        if is_closed(name, v.name if v else "", closed):
+            shut.add(name)
+            continue
+        # In a hawker centre "food court" only means "a stall", so it says nothing about the cuisine.
+        c, hint = classify(name, "" if v and v.kind and kind == "food_court" else kind)
+        if v:
+            unit = re.search(r"#?\b(B?\d{1,2}-[\dA-Z]{1,5})\b", addr)
+            k = key(name, v.name)
+            # The same shop often appears with and without a suffix, e.g. "Jollibee" and "Jollibee Waterway Point".
+            same = next((o for o in v.food if o == k or min(len(o), len(k)) >= 5 and (o.startswith(k) or k.startswith(o))), None)
+            unit = "#" + unit[1] if unit else ""
+            if same is None:
+                v.food[k] = [name, c, hint, unit, conf, web]
+            else:
+                old = v.food[same]
+                old[3], old[4] = old[3] or unit, max(old[4], conf)
+                old[5] = old[5] or web
+                if old[1] == C["Other"]:
+                    old[1:3] = c, hint
+        elif conf >= 0.75:
+            street.setdefault((key(name), round(x, 3), round(y, 3)), [name, c, hint, round(y, 5), round(x, 5), web])
+
+    print("on closed.txt:", sorted(shut), "\nreplaced by a newer tenant:", sum(drop_replaced(v.food) for v in venues if v.kind == 0))
+    venues.sort(key=lambda v: v.name.lower())
+    dump = lambda rs: "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rs) + "\n]"
+    head = "// Generated by tools/build_data.py from Overture Maps (CDLA-Permissive 2.0), OpenStreetMap (ODbL) and NEA via data.gov.sg.\n"
+    foods = [[i, *f[:4], f[5]] for i, v in enumerate(venues) for f in sorted(v.food.values(), key=lambda f: f[0].lower())]
+    (ROOT / "data.js").write_text(
+        head + f"const CATS = {json.dumps(CATS)};\n// name, 0 mall / 1 hawker centre, lat, lon, official stall count\n"
+        f"const VENUES = {dump([v.name, v.kind, round(v.y, 5), round(v.x, 5), v.stalls] for v in venues)};\n"
+        f"// venue, name, cuisine, sells, unit, web page\nconst FOOD = {dump(foods)};\n", "utf-8")
+    (ROOT / "shops.js").write_text(head + f"// name, cuisine, sells, lat, lon, web page\nconst SHOPS = {dump(street.values())};\n", "utf-8")
+
+    for kind, label in enumerate(("malls", "hawker centres")):
+        vs = [v for v in venues if v.kind == kind]
+        print(f"{len(vs)} {label}, {sum(len(v.food) for v in vs)} places; empty: {[v.name for v in vs if not v.food]}")
+    print(len(street), "elsewhere;", {CATS[c]: k for c, k in Counter(f[2] for f in foods).most_common()})
+    # Self-check: a broken source or match rule shows up as one of these falling short.
+    size = {v.name: len(v.food) for v in venues}
+    assert size["VivoCity"] > 80 and size["ION Orchard"] > 50, (size["VivoCity"], size["ION Orchard"])
+    assert len(centres) >= 115 and len(foods) > 8000
+    assert is_closed("Privé Café", "x", [("prive", "")]) and not is_closed("Privet", "x", [("prive", "")])
+    assert web_page("", None, "javascript:alert(1)", "https://a.sg/menu") == "https://a.sg/menu" and web_page("https://") == ""
+    assert is_closed("The Kith", "ION", [("kith", "ion")]) and not is_closed("Kith", "nex", [("kith", "ion")])
+    assert classify("Tian Tian Hainanese Chicken Rice", "")[1] == "Chicken rice" and classify("X", "thai_restaurant") == (C["Thai"], "Thai")
+
+
+if __name__ == "__main__":
+    main()

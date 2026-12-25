@@ -1,0 +1,25 @@
+# Shops that have closed. tools/build_data.py leaves them out, even if a data source still lists them.
+# One per line:  Name            (every branch whose name starts with this)
+#           or:  Name | Venue    (only the branch at that mall or hawker centre)
+# Delete a line if the shop comes back.
+Baker's Brew
+BB Atelier
+Burger & Lobster
+Cinnabon
+Eggslut
+Encore by Rhubarb
+Fika Swedish Cafe
+Fluff Bakery
+Fluff Stack
+Hooters
+Itacho Sushi
+Ka-Soh
+Kith Cafe
+Lim's Fried Oyster
+Lou Shang
+Prive
+Providore
+Relish by Wild Rocket
+Seoul Yummy
+Twelve Cupcakes
+Wing Seong Fatty's

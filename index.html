@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Makan where</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffcf33,#2b0d0b);--ink:light-dark(#241004,#ffeccb);--card:light-dark(#fff,#451a16);--red:#cf2318;--line:light-dark(#241004,#a8695c);--on:light-dark(#241004,#ffcf33);--onink:light-dark(#fff,#241004)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif}
+h1,h2,#spin,#land{font-family:"Dela Gothic One",Figtree,sans-serif;font-weight:400;line-height:1.1;margin:0}
+h1{font-size:26px}h2{font-size:20px}h3{font-size:17px;margin:0}
+p{margin:0}
+button,select,input,.btn{font:inherit;font-weight:600;min-height:44px;border:2px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:6px 12px}
+button,select,summary{cursor:pointer}
+:focus-visible{outline:3px solid light-dark(#0a5cff,#8fc0ff);outline-offset:2px}
+[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+.go{background:var(--red);border-color:var(--red);color:#fff}
+#map{height:44vh;min-height:260px;isolation:isolate}
+#panel{padding:14px 16px 40px;display:grid;gap:14px;align-content:start}
+header,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header h1{flex:1}
+#find{flex:1 1 180px}
+#cats{display:flex;flex-wrap:wrap;gap:6px}
+#cats button{border-radius:22px;font-size:15px}
+#cats small{font-weight:400}
+.check{display:flex;align-items:center;gap:8px;min-height:44px}
+.check input{width:20px;min-height:20px;accent-color:var(--red)}
+details{background:var(--card);border-radius:8px;margin-bottom:8px}
+summary{padding:12px;font-weight:800}
+summary span{font-weight:400;font-size:14px;display:block;padding-left:17px}
+ul{list-style:none;margin:0;padding:0 12px 8px}
+li{display:flex;align-items:center;gap:4px;border-top:1px solid color-mix(in srgb,var(--line) 30%,transparent)}
+li a{flex:1;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywhere}
+li a:hover b{text-decoration:underline}
+li small{display:block;font-size:14px}
+li a.menu{flex:none;font-size:14px;text-decoration:underline;padding:12px 6px}
+li button{border:0;font-size:14px;font-weight:400;background:none;padding:6px}
+#pick{background:#fffdf2;color:#241004;border:5px solid #241004;border-radius:8px;padding:14px;text-align:center}
+#pick h2{color:var(--red);font-size:26px;overflow-wrap:anywhere}
+#pick .btn{display:inline-flex;align-items:center;margin-top:10px;text-decoration:none;background:#fff;color:#241004;border-color:#241004}
+footer{font-size:14px}footer a{color:inherit}
+dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding:18px;width:min(460px,94vw);text-align:center}
+dialog::backdrop{background:#000a}
+#wheelbox{position:relative;margin:14px auto}
+#wheelbox svg{display:block;width:100%}
+#wheel{transform-origin:center;transform-box:fill-box}
+#land{min-height:28px;font-size:22px;margin-bottom:12px}
+dialog .row{justify-content:center}
+.leaflet-container{font:inherit;background:light-dark(#dfe6ea,#10212b)}
+.leaflet-container .leaflet-control-attribution{font-size:11px;background:light-dark(#fffc,#2b0d0bcc);color:var(--ink)}.leaflet-container .leaflet-control-attribution a{color:inherit}
+.key{font-size:14px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px}.key span{margin-right:14px}
+@media(min-width:900px){body{display:grid;grid-template-columns:minmax(0,1fr) 440px;height:100vh}#map{height:100vh;order:0}#panel{overflow-y:auto}}
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="Map of malls and hawker centres"></div>
+<main id="panel">
+<header><h1>Makan where?</h1><button id="near">Near me</button></header>
+<p id="status" role="status"></p>
+<p class="key"><span><i style="background:#cf2318"></i>Malls</span><span><i style="background:#0a5cff"></i>Hawker centres</span></p>
+<div class="row">
+<input id="find" type="search" list="venues" placeholder="Go to a mall or hawker centre" aria-label="Go to a mall or hawker centre"><datalist id="venues"></datalist>
+<select id="radius" aria-label="Distance"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option><option value="5000">5 km</option></select>
+</div>
+<div class="row" id="only"><b id="onlyname"></b><button id="clear">Show everything nearby</button></div>
+<div class="row"><button class="go" id="openwheel">Spin for a cuisine</button><button id="any">Pick a stall for me</button></div>
+<div id="pick" hidden aria-live="polite"><h2 id="pname"></h2><p id="pwhere"></p><a class="btn" id="pmenu" target="_blank" rel="noopener">Menu</a> <a class="btn" id="pmap" target="_blank" rel="noopener">Open in Google Maps</a></div>
+<h2>What do you feel like?</h2>
+<div id="cats"></div>
+<label class="check"><input type="checkbox" id="street"> Include shops outside malls and hawker centres</label>
+<h2 id="rtitle"></h2>
+<div id="results"></div>
+<button id="unhide" hidden></button>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> and NEA (data.gov.sg). What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. Menu opens the shop's own page if we have one, or a Google search.</footer>
+</main>
+<dialog id="dlg" aria-labelledby="dlgt">
+<h2 id="dlgt">Cuisines near you</h2>
+<div id="wheelbox"><svg viewBox="-110 -118 220 230" role="img" aria-label="Wheel of nearby cuisines"><g id="wheel"></g><circle r="12" fill="#fffdf2" stroke="#241004" stroke-width="3"/><path d="M-10-116h20L0-94z" fill="#241004" stroke="#fffdf2" stroke-width="2"/></svg></div>
+<p id="land" aria-live="polite"></p>
+<div class="row"><button class="go" id="spin">Spin</button><button id="see" hidden>Show me the stalls</button><button id="shut">Close</button></div>
+</dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous"></script>
+<script src="data.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const el = (tag, text, props) => Object.assign(document.createElement(tag), {textContent: text}, props);
+const any = a => a[Math.floor(Math.random() * a.length)];
+const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+const KIND = ["Mall", "Hawker centre"], COLOUR = ["#cf2318", "#0a5cff"];
+const NOT_A_MEAL = ["Cafe & bakery", "Dessert", "Bubble tea & drinks"].map(c => CATS.indexOf(c));
+const NOT_ON_WHEEL = [...NOT_A_MEAL, CATS.indexOf("Other"), CATS.indexOf("Food court & kopitiam")];
+
+const venues = VENUES.map(([name, kind, lat, lon, stalls]) => ({name, kind, lat, lon, stalls, food: []}));
+for (const [v, name, cat, sells, unit, web] of FOOD) venues[v].food.push({name, cat, sells, unit, web, venue: venues[v]});
+let shops = null;                       // loaded only when asked for
+let here = {lat: 1.2931, lon: 103.8520}; // City Hall, until we know better
+let cat = null, only = null;
+
+// Hidden places are a convenience; the app works without storage.
+const KEY = "makan-v2";
+let hidden = [];
+try { hidden = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+const idOf = f => f.name + "|" + (f.venue ? f.venue.name : f.lat + "," + f.lon);
+const setHidden = h => { hidden = h; try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} };
+
+const map = L.map("map", {zoomControl: false}).setView([here.lat, here.lon], 15);
+map.attributionControl.setPrefix(false); // the OneMap credit itself is required by its terms
+L.control.zoom({position: "bottomright"}).addTo(map);
+const dark = matchMedia("(prefers-color-scheme:dark)");
+const tiles = L.tileLayer("", {minZoom: 11, maxZoom: 19, attribution: '<a href="https://www.onemap.gov.sg/" target="_blank" rel="noopener">OneMap</a> &copy; contributors | <a href="https://www.sla.gov.sg/" target="_blank" rel="noopener">Singapore Land Authority</a>'}).addTo(map);
+const theme = () => tiles.setUrl(`https://www.onemap.gov.sg/maps/tiles/${dark.matches ? "Night" : "Default"}/{z}/{x}/{y}.png`);
+theme(); dark.addEventListener("change", theme);
+const ring = L.circle([here.lat, here.lon], {radius: 1000, color: "#f47b20", weight: 2, fillOpacity: .06, interactive: false}).addTo(map);
+const me = L.circleMarker([here.lat, here.lon], {radius: 7, color: "#fff", weight: 3, fillColor: "#f47b20", fillOpacity: 1, interactive: false}).addTo(map);
+const dots = L.layerGroup().addTo(map);
+for (const v of [...venues].sort((a, b) => a.kind - b.kind)) { // hawker centres last, so a mall never covers one inside it
+  v.pin = L.circleMarker([v.lat, v.lon], {color: "#fff", weight: 2, fillColor: COLOUR[v.kind], bubblingMouseEvents: false}).addTo(map);
+  v.pin.bindTooltip(el("span", v.name));
+  v.pin.on("click", () => { only = v; cat = null; draw(); });
+}
+map.on("click", e => go({lat: e.latlng.lat, lon: e.latlng.lng}, "Showing food around the spot you tapped."));
+
+const metres = (a, b) => map.distance([a.lat, a.lon], [b.lat, b.lon]);
+const far = m => m < 950 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km";
+const mapUrl = f => f.venue
+  ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${f.name} ${f.venue.name} Singapore`)
+  : `https://www.google.com/maps/search/${encodeURIComponent(f.name)}/@${f.lat},${f.lon},18z`;
+const menuUrl = f => f.web || "https://www.google.com/search?q=" + encodeURIComponent(`${f.name} ${f.venue ? f.venue.name : "Singapore"} menu`);
+const about = f => [f.sells || (CATS[f.cat] === "Other" ? "" : CATS[f.cat]), f.unit].filter(Boolean).join(", ");
+
+// Everything in reach, as groups: one per venue, plus one for street shops. Ignores the cuisine choice.
+function nearby() {
+  const r = +$("radius").value, hid = new Set(hidden), keep = f => !hid.has(idOf(f));
+  if (only) return [{venue: only, d: metres(here, only), food: only.food.filter(keep)}];
+  const out = venues.map(v => ({venue: v, d: metres(here, v), food: v.food})).filter(g => g.d <= r)
+    .sort((a, b) => a.d - b.d).map(g => ({...g, food: g.food.filter(keep)}));
+  if ($("street").checked && shops) {
+    const food = shops.map(s => ({...s, d: metres(here, s)})).filter(s => s.d <= r && keep(s)).sort((a, b) => a.d - b.d);
+    if (food.length) out.push({venue: null, d: food[0].d, food});
+  }
+  return out;
+}
+const matching = groups => groups.map(g => ({...g, food: g.food.filter(f => cat === null || f.cat === cat)})).filter(g => g.food.length);
+
+function item(f) {
+  const li = el("li"), a = el("a", "", {href: mapUrl(f), target: "_blank", rel: "noopener"});
+  a.append(el("b", f.name), el("small", [about(f), f.venue ? "" : far(f.d)].filter(Boolean).join(", ")));
+  const b = el("button", "Hide"); b.setAttribute("aria-label", "Hide " + f.name);
+  b.onclick = () => { setHidden([...hidden, idOf(f)]); li.remove(); draw(true); };
+  const m = el("a", "Menu", {href: menuUrl(f), target: "_blank", rel: "noopener", className: "menu"}); m.setAttribute("aria-label", "Menu for " + f.name);
+  li.append(a, m, b); return li;
+}
+function draw(keepList) {
+  const groups = nearby(), shown = matching(groups), count = {};
+  for (const g of groups) for (const f of g.food) count[f.cat] = (count[f.cat] || 0) + 1;
+  const total = shown.reduce((n, g) => n + g.food.length, 0);
+  $("pick").hidden = true;
+  $("only").hidden = !only; if (only) $("onlyname").textContent = only.name;
+  $("cats").replaceChildren(...[null, ...CATS.keys()].filter(c => c === null || count[c] || c === cat).map(c => {
+    const b = el("button", c === null ? "Anything" : CATS[c] + " ");
+    if (c !== null) b.append(el("small", count[c] || 0));
+    b.setAttribute("aria-pressed", c === cat); b.id = "cat-" + c;
+    b.onclick = () => { cat = c; draw(); $("cat-" + c)?.focus(); }; return b;
+  }));
+  $("rtitle").textContent = total ? `${total.toLocaleString()} ${cat === null ? "places to eat" : "for " + CATS[cat]}` : "Nothing found here";
+  $("any").disabled = !total; $("openwheel").disabled = !wheelCats().length;
+  $("unhide").hidden = !hidden.length; $("unhide").textContent = `Bring back ${hidden.length} hidden`;
+
+  const hits = new Map(shown.map(g => [g.venue, g.food.length])), reach = new Set(groups.map(g => g.venue));
+  for (const v of venues) {
+    const n = hits.get(v) || 0;
+    v.pin.setRadius(n ? Math.min(20, 7 + Math.sqrt(n)) : 5).setStyle({fillOpacity: n ? .95 : reach.has(v) ? .3 : .5, opacity: n ? 1 : .5});
+    v.pin.setTooltipContent(el("span", reach.has(v) ? `${v.name}: ${n}` : v.name));
+  }
+  dots.clearLayers();
+  const loose = shown.find(g => !g.venue);
+  if (loose) for (const f of loose.food.slice(0, 200)) L.circleMarker([f.lat, f.lon], {radius: 4, color: "#241004", weight: 1, fillColor: "#ffcf33", fillOpacity: 1, bubblingMouseEvents: false}).bindTooltip(el("span", f.name)).on("click", () => show(f)).addTo(dots);
+
+  if (keepList === true) return;
+  $("results").replaceChildren(...shown.map((g, i) => {
+    const d = el("details"), s = el("summary", g.venue ? g.venue.name : "Outside malls and hawker centres"), ul = el("ul");
+    s.append(el("span", [g.venue && KIND[g.venue.kind], far(g.d), `${g.food.length} listed` + (g.venue?.stalls > g.venue?.food.length ? ` (about ${g.venue.stalls} stalls in all)` : "")].filter(Boolean).join(", ")));
+    const fill = () => { if (d.open && !ul.children.length) ul.append(...g.food.slice(0, 250).map(item)); };
+    d.append(s, ul); d.ontoggle = fill; d.open = !!only || cat !== null && i < 3; fill(); return d;
+  }));
+  if (!total) $("results").append(el("p", only ? "No stalls are listed for this one yet." : "Try a bigger distance, another cuisine, or tap somewhere else on the map."));
+}
+function show(f) {
+  $("pname").textContent = f.name;
+  $("pwhere").textContent = [about(f), f.venue ? f.venue.name : "", far(metres(here, f.venue || f))].filter(Boolean).join(", ");
+  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pick").hidden = false;
+  $("pick").scrollIntoView({block: "nearest", behavior: calm() ? "auto" : "smooth"});
+}
+function go(p, text) {
+  here = p; only = null;
+  const at = [p.lat, p.lon], r = +$("radius").value;
+  me.setLatLng(at); ring.setLatLng(at).setRadius(r);
+  map.fitBounds(L.latLng(at).toBounds(r * 2), {animate: !calm()});
+  if (text) $("status").textContent = text;
+  draw();
+}
+function locate() {
+  const no = why => { $("status").textContent = why + " Tap the map or search for a place instead."; };
+  if (!navigator.geolocation) return no("This browser can't share your location.");
+  $("status").textContent = "Finding you…";
+  let moved = here;
+  navigator.geolocation.getCurrentPosition(({coords: c}) => {
+    if (here !== moved || only) return; // they already chose somewhere while we waited
+    if (c.latitude < 1.2 || c.latitude > 1.48 || c.longitude < 103.6 || c.longitude > 104.1) return no("You seem to be outside Singapore.");
+    go({lat: c.latitude, lon: c.longitude}, "Showing food near you.");
+  }, e => { if (here === moved && !only) no(e.code === 1 ? "Location is turned off, so this is City Hall." : "Couldn't find your location."); }, {enableHighAccuracy: true, timeout: 10000, maximumAge: 60000});
+}
+
+// Wheel
+let turn = 0, won = null, timer = 0;
+function wheelCats() {
+  const s = new Set(nearby().flatMap(g => g.food.map(f => f.cat)));
+  return [...s].filter(c => !NOT_ON_WHEEL.includes(c)).sort((a, b) => a - b);
+}
+function openWheel() {
+  const cs = wheelCats(), n = cs.length, step = 360 / n, at = (deg, r) => [r * Math.sin(deg * Math.PI / 180), -r * Math.cos(deg * Math.PI / 180)].map(x => x.toFixed(2)).join(" ");
+  const fills = [["#cf2318", "#fff"], ["#fffdf2", "#241004"], ["#f47b20", "#241004"], ["#7a1a12", "#fff"], ["#ffe08a", "#241004"]];
+  const svg = (t, a) => { const e = document.createElementNS("http://www.w3.org/2000/svg", t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  $("wheel").replaceChildren(svg("circle", {r: 100, fill: "#cf2318", stroke: "#241004", "stroke-width": 4}), ...cs.flatMap((c, i) => {
+    // The last slice must not match the first one beside it.
+    const [bg, ink] = fills[i === n - 1 && n > 1 && i % 5 === 0 ? 2 : i % 5], a = i * step, t = svg("text", {transform: `rotate(${a + step / 2 - 90}) translate(94 0)`, "text-anchor": "end", "dominant-baseline": "central", "font-size": 7.6, "font-weight": 800, fill: ink});
+    t.textContent = CATS[c];
+    return [...(n > 1 ? [svg("path", {d: `M0 0L${at(a, 98)}A98 98 0 ${step > 180 ? 1 : 0} 1 ${at(a + step, 98)}Z`, fill: bg})] : []), t];
+  }));
+  $("wheel").style.cssText = ""; turn = 0; won = null;
+  $("land").textContent = ""; $("see").hidden = true; $("spin").disabled = false;
+  $("dlgt").textContent = only ? `Cuisines at ${only.name}` : "Cuisines nearby";
+  $("wheel").cats = cs;
+  if (!$("dlg").open) $("dlg").showModal();
+}
+$("spin").onclick = () => {
+  const cs = $("wheel").cats, i = Math.floor(Math.random() * cs.length), step = 360 / cs.length;
+  const stop = 360 - (i + .2 + Math.random() * .6) * step; // clear of the slice edges
+  turn = (Math.floor(turn / 360) + (calm() ? 1 : 6)) * 360 + stop;
+  $("spin").disabled = true; $("see").hidden = true; $("land").textContent = "";
+  $("wheel").style.transition = calm() ? "none" : "transform 4s cubic-bezier(.12,.7,.1,1)";
+  $("wheel").style.transform = `rotate(${turn}deg)`;
+  timer = setTimeout(() => {
+    won = cs[i]; $("land").textContent = CATS[won] + "!"; $("spin").disabled = false; $("spin").textContent = "Spin again"; $("see").hidden = false; $("see").focus();
+  }, calm() ? 0 : 4100);
+};
+$("see").onclick = () => { cat = won; $("dlg").close(); draw(); $("rtitle").scrollIntoView({behavior: calm() ? "auto" : "smooth"}); };
+$("shut").onclick = () => $("dlg").close();
+$("dlg").onclose = () => { clearTimeout(timer); $("spin").textContent = "Spin"; };
+
+$("openwheel").onclick = openWheel;
+$("any").onclick = () => { // a random pick should be a meal, unless they chose otherwise or nothing else is here
+  const all = matching(nearby()).flatMap(g => g.food), meals = all.filter(f => !NOT_A_MEAL.includes(f.cat));
+  show(any(cat === null && meals.length ? meals : all));
+};
+$("near").onclick = locate;
+$("clear").onclick = () => { only = null; draw(); };
+$("unhide").onclick = () => { setHidden([]); draw(); };
+$("radius").onchange = () => { const o = only; go(here); if (o) { only = o; draw(); } };
+$("venues").append(...venues.map(v => el("option", "", {value: v.name})));
+$("find").onchange = () => {
+  const q = $("find").value.trim().toLowerCase(); if (!q) return;
+  const v = venues.find(v => v.name.toLowerCase() === q) || venues.find(v => v.name.toLowerCase().includes(q));
+  if (!v) { $("status").textContent = `No mall or hawker centre called "${$("find").value}".`; return; }
+  $("find").value = ""; cat = null; go({lat: v.lat, lon: v.lon}, `Showing ${v.name}.`); only = v; draw();
+};
+$("street").onchange = () => {
+  if (shops || !$("street").checked) return draw();
+  const s = el("script", "", {src: "shops.js"});
+  s.onload = () => { shops = SHOPS.map(([name, cat, sells, lat, lon, web]) => ({name, cat, sells, lat, lon, web})); draw(); };
+  s.onerror = () => { s.remove(); $("street").checked = false; $("status").textContent = "Couldn't load the other shops. Try again."; };
+  document.head.append(s);
+};
+draw();
+locate();
+}
+</script>
+</body>
+</html>
