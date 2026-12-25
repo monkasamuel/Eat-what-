@@ -208,22 +208,33 @@ def hdb_coffee_shops():
     return json.loads(f.read_text("utf-8"))
 
 
-def drink_stalls():
-    """Rows of [shop name or "", address, unit, postcode] for places that look like coffee shops in the tobacco licence list.
-    It is current and has shop names. A licensee can be a person, so that name is used only when it is plainly a business."""
+def licence_name(s):
+    """'BIG FAMILY PTE LTD' -> 'Big Family'. Capitals stay where a word has no vowels, as in KPT or GHK."""
+    s = re.sub(r"\(?\b(private limited|pte\.? ?ltd|llp)\b\.?\)?|\(?(drinks? )?(stall|counter)\b.*", "", s, flags=re.I).strip(" ,.(")
+    return " ".join(w if not re.search("[aeiouy]", w, re.I) else w.capitalize() for w in s.split())
+
+
+def tobacco_licences():
+    """Rows of [shop name or "", address, unit, postcode, is surely a coffee shop] from the tobacco licence list.
+    Nearly every coffee shop is on it, it is current, and it has shop names. Minimarts are left out.
+    A licensee can be a person, so that name is used only when it is plainly a business."""
     f = RAW / "tobacco.csv"
     if REFRESH or not f.exists():
         f.write_bytes(gov("d_c5822c4f3e210a3b0625e49b3faaac09"))
     is_shop = re.compile(r"eating ?house|coffee ?(shop|house)|food ?(court|house|hub|park|place|centre|center|gathering|loft|haven|paradise|fare)|kopitiam|koufu|\bkimly", re.I)
+    business = re.compile(r"pte\b|f ?& ?b|food|coffee|cafe|eating|restaurant", re.I)
+    mart = re.compile(r"mart\b|marts\b|market|7-eleven|cheers|fairprice|cold storage|sheng siong|provision|trading|traders|stores?\b|buzz|good price|value|petrol|esso|shell|caltex|\bspc\b|wine|liquor", re.I)
     rows = []
     for r in csv.DictReader(io.StringIO(f.read_text("utf-8-sig"))):
-        a, who = title(r["RetailOutletAddress"]), title(r["CompanyLicenseeName"])
+        a, who = title(r["RetailOutletAddress"]).replace(" ,", ","), title(r["CompanyLicenseeName"])
         m = re.match(r"(?:(.*?), )??(\d+\w?(?:/\d+\w?)*), ([A-Z][^,]+), (.*)SINGAPORE ?\((\d{6})\)$", a, re.I)
-        if not m or not (is_shop.search(a) or is_shop.search(who) or re.search(r"drinks? (stall|counter)", a, re.I)) or NOT_FOOD.search(re.sub(r"pte\.? ?ltd\.?", "", a, flags=re.I)):
+        if not m:
             continue
-        name = m[1] or (who if is_shop.search(who) else "")
-        name = re.sub(r"\(?\b(private limited|pte\.? ?ltd|llp)\b\.?\)?|\(?drinks? (stall|counter).*", "", name, flags=re.I).strip(" ,.(")
-        rows.append([capwords(name), f"{m[2]} {capwords(m[3])}", unit_of(m[4]), m[5]])
+        said = f"{m[1] or ''} {who}"
+        sure = bool(is_shop.search(a) or is_shop.search(who) or re.search(r"\bstall|drinks? counter", a, re.I))
+        if not sure and mart.search(said) or NOT_FOOD.search(re.sub(r"pte\.? ?ltd\.?|private limited", "", said + " " + m[4], flags=re.I)):
+            continue
+        rows.append([licence_name(m[1] or (who if business.search(who) else "")), f"{m[2]} {capwords(m[3])}", unit_of(m[4]), m[5], sure])
     return rows
 
 
@@ -391,6 +402,7 @@ class Venue:
     def __init__(self, name, kind, x, y, codes=(), outline=(), stalls=0, unit="", web="", addr="", blank=False, exact=True):
         self.name, self.kind, self.x, self.y, self.stalls = name, kind, x, y, stalls
         self.unit, self.web, self.addr, self.blank, self.exact = unit, web, addr, blank, exact
+        self.current = False
         self.codes, self.outline, self.food = set(codes), list(outline), {}
 
 
@@ -484,13 +496,26 @@ def main():
         if not home(x, y, code):
             shops.append(Venue("Coffee shop", 2, x, y, [code], stalls=stalls, unit=unit, addr=addr, blank=True, exact=False))
     # The licence list is from 2016, so take today's names, and shops opened since, from the tobacco licences.
-    for name, addr, unit, code in drink_stalls():
-        same = [v for v in shops if code in v.codes and (v.unit == unit or not unit or not v.unit)]
+    def licensed(v, name):
+        v.current = True
+        if v.blank and name:
+            v.name, v.blank = name, False
+    other = []
+    for name, addr, unit, code, sure in tobacco_licences():
+        same = [v for v in shops if code in v.codes and v.unit == unit]
         if same:
-            if same[0].blank and name:
-                same[0].name, same[0].blank = name, False
+            licensed(same[0], name)
+        elif sure:
+            other.append((name, addr, unit, code))
+    for name, addr, unit, code in other:
+        # Units get renumbered, so a licence elsewhere in the block belongs to a shop there that has none.
+        moved = [v for v in shops if code in v.codes and not v.current]
+        if moved:
+            licensed(moved[0], name)
+            moved[0].unit = unit or moved[0].unit
         elif at_code.get(code) and not home(*centre(at_code[code]), code) and not is_closed(name, "", closed):
             shops.append(Venue(name or "Coffee shop", 2, *centre(at_code[code]), [code], unit=unit, addr=addr, blank=not name, exact=False))
+            shops[-1].current = True
     for i, (name, kind, addr, code, x, y, conf, web, doubtful) in enumerate(rows):
         if doubtful or kind != "food_court" and classify(name, "")[0] != C["Food court & kopitiam"] or NOT_FOOD.search(name) or len(name) > 70 \
                 or home(x, y, code) or is_closed(name, "", closed) or name.startswith("(") and name.endswith(")"):
@@ -503,7 +528,7 @@ def main():
             shops.append(Venue(name, 2, x, y, [code], unit=unit, web=web, addr=re.split(r",| ?#|\(| B?\d+-\d", title(addr))[0].strip()))
             continue
         v = min(near, key=lambda v: (v.unit != unit, metres(x, y, v.x, v.y)))
-        v.web = v.web or web
+        v.web, v.current = v.web or web, True
         if v.blank:
             v.name, v.blank = name, False
         if not v.exact:  # we only had the block
@@ -514,6 +539,11 @@ def main():
             road = near and re.match(r"(?:blk |block )?\d+\w* [a-z][\w' ]+", near[3], re.I)
             if road:
                 shops.append(Venue(f"Food court near {title(road[0])}", 2, x, y))
+    # A 2016 coffee shop with no cigarette licence, no name and no stall listed at its unit or block has most likely closed.
+    listed = {(r[3], unit_of(r[2])) for r in rows if unit_of(r[2]) or is_stall(r[0], r[1])}
+    gone = [v for v in shops if v.blank and not v.exact and not v.current and not any((c, u) in listed for c in v.codes for u in (v.unit, ""))]
+    print("2016 coffee shops with no licence or listing now:", len(gone), [v.addr for v in gone])
+    shops = [v for v in shops if v not in gone]
     for v in shops:
         base = key(v.name)
         # "Kimly Coffeeshop" alone could be any of twenty, so add the address unless the name already has the block number.
@@ -602,6 +632,7 @@ def main():
                     "Haji Mee Soto": "Malay & nasi lemak", "Yuvaan Indian Muslim Food": "Indian & prata", "Mei Nv 卤面": "Noodle stalls", "Hock Heng Delights": "Other stalls"}.items():
         assert stall(n) == want, (n, stall(n))
     assert page.count("?v=") == 2 and is_stall("Ah Huat Prawn Noodle", "restaurant") and not is_stall("KFC", "fast_food_restaurant") and not is_stall("Toast Box", "cafe")
+    assert licence_name("KPT (JT) PTE LTD") == "KPT (JT)" and licence_name("BIG FAMILY") == "Big Family"
     assert classify("Tian Tian Hainanese Chicken Rice", "")[1] == "Chicken rice" and classify("X", "thai_restaurant") == (C["Thai"], "Thai")
 
 

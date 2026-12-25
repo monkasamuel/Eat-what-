@@ -86,7 +86,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <div class="row"><button class="go" id="spin">Spin</button><button id="see" hidden>Show me the stalls</button><button id="shut">Close</button></div>
 </dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous"></script>
-<script src="data.js?v=4c1e1adf0b"></script>
+<script src="data.js?v=81c0439833"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -282,7 +282,7 @@ $("find").onchange = () => {
 };
 $("street").onchange = () => {
   if (shops || !$("street").checked) return draw();
-  const s = el("script", "", {src: "shops.js?v=424f6dea31"});
+  const s = el("script", "", {src: "shops.js?v=36d3287102"});
   s.onload = () => { shops = SHOPS.map(([name, cat, sells, lat, lon, web]) => ({name, cat, sells, lat, lon, web})); draw(); };
   s.onerror = () => { s.remove(); $("street").checked = false; $("status").textContent = "Couldn't load the other shops. Try again."; };
   document.head.append(s);
