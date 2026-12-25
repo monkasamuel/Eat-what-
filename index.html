@@ -27,7 +27,7 @@ header h1{flex:1}
 #find{flex:1 1 180px}
 #cats{display:flex;flex-wrap:wrap;gap:6px}
 #cats button{border-radius:22px;font-size:15px}
-#cats small{font-weight:400}
+#cats small{font-weight:400}#cats h3{flex-basis:100%;margin-top:8px}
 .check{display:flex;align-items:center;gap:8px;min-height:44px}
 .check input{width:20px;min-height:20px;accent-color:var(--red)}
 details{background:var(--card);border-radius:8px;margin-bottom:8px}
@@ -50,7 +50,7 @@ dialog::backdrop{background:#000a}
 #wheelbox svg{display:block;width:100%}
 #wheel{transform-origin:center;transform-box:fill-box}
 #land{min-height:28px;font-size:22px;margin-bottom:12px}
-dialog .row{justify-content:center}
+dialog .row{justify-content:center}#wset{margin-top:12px}
 .leaflet-container{font:inherit;background:light-dark(#dfe6ea,#10212b)}
 .leaflet-container .leaflet-control-attribution{font-size:11px;background:light-dark(#fffc,#2b0d0bcc);color:var(--ink)}.leaflet-container .leaflet-control-attribution a{color:inherit}
 .key{font-size:14px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px}.key span{margin-right:14px}
@@ -58,13 +58,13 @@ dialog .row{justify-content:center}
 </style>
 </head>
 <body>
-<div id="map" role="application" aria-label="Map of malls and hawker centres"></div>
+<div id="map" role="application" aria-label="Map of malls, hawker centres and coffee shops"></div>
 <main id="panel">
 <header><h1>Makan where?</h1><button id="near">Near me</button></header>
 <p id="status" role="status"></p>
-<p class="key"><span><i style="background:#cf2318"></i>Malls</span><span><i style="background:#0a5cff"></i>Hawker centres</span></p>
+<p class="key"><span><i style="background:#cf2318"></i>Malls</span><span><i style="background:#0a5cff"></i>Hawker centres</span><span><i style="background:#14803c"></i>Coffee shops</span></p>
 <div class="row">
-<input id="find" type="search" list="venues" placeholder="Go to a mall or hawker centre" aria-label="Go to a mall or hawker centre"><datalist id="venues"></datalist>
+<input id="find" type="search" list="venues" placeholder="Go to a mall, hawker centre or coffee shop" aria-label="Go to a mall, hawker centre or coffee shop"><datalist id="venues"></datalist>
 <select id="radius" aria-label="Distance"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option><option value="5000">5 km</option></select>
 </div>
 <div class="row" id="only"><b id="onlyname"></b><button id="clear">Show everything nearby</button></div>
@@ -72,14 +72,15 @@ dialog .row{justify-content:center}
 <div id="pick" hidden aria-live="polite"><h2 id="pname"></h2><p id="pwhere"></p><a class="btn" id="pmenu" target="_blank" rel="noopener">Menu</a> <a class="btn" id="pmap" target="_blank" rel="noopener">Open in Google Maps</a></div>
 <h2>What do you feel like?</h2>
 <div id="cats"></div>
-<label class="check"><input type="checkbox" id="street"> Include shops outside malls and hawker centres</label>
+<label class="check"><input type="checkbox" id="street"> Include other shops nearby</label>
 <h2 id="rtitle"></h2>
 <div id="results"></div>
 <button id="unhide" hidden></button>
-<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> and NEA (data.gov.sg). What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. Menu opens the shop's own page if we have one, or a Google search.</footer>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> and NEA and HDB (data.gov.sg). What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. Menu opens the shop's own page if we have one, or a Google search.</footer>
 </main>
 <dialog id="dlg" aria-labelledby="dlgt">
 <h2 id="dlgt">Cuisines near you</h2>
+<div class="row" id="wset" role="group" aria-label="What goes on the wheel"><button id="wstalls">Hawker food</button><button id="wrest">Restaurants</button></div>
 <div id="wheelbox"><svg viewBox="-110 -118 220 230" role="img" aria-label="Wheel of nearby cuisines"><g id="wheel"></g><circle r="12" fill="#fffdf2" stroke="#241004" stroke-width="3"/><path d="M-10-116h20L0-94z" fill="#241004" stroke="#fffdf2" stroke-width="2"/></svg></div>
 <p id="land" aria-live="polite"></p>
 <div class="row"><button class="go" id="spin">Spin</button><button id="see" hidden>Show me the stalls</button><button id="shut">Close</button></div>
@@ -92,9 +93,9 @@ const $ = id => document.getElementById(id);
 const el = (tag, text, props) => Object.assign(document.createElement(tag), {textContent: text}, props);
 const any = a => a[Math.floor(Math.random() * a.length)];
 const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
-const KIND = ["Mall", "Hawker centre"], COLOUR = ["#cf2318", "#0a5cff"];
-const NOT_A_MEAL = ["Cafe & bakery", "Dessert", "Bubble tea & drinks"].map(c => CATS.indexOf(c));
-const NOT_ON_WHEEL = [...NOT_A_MEAL, CATS.indexOf("Other"), CATS.indexOf("Food court & kopitiam")];
+const KIND = ["Mall", "Hawker centre", "Coffee shop or food court"], COLOUR = ["#cf2318", "#0a5cff", "#14803c"];
+const NOT_A_MEAL = ["Cafe & bakery", "Dessert", "Bubble tea & drinks", "Dessert stalls", "Drinks stalls"].map(c => CATS.indexOf(c));
+const NOT_ON_WHEEL = [...NOT_A_MEAL, ...["Other", "Food court & kopitiam", "Other stalls", "Whole coffee shops"].map(c => CATS.indexOf(c))];
 
 const venues = VENUES.map(([name, kind, lat, lon, stalls]) => ({name, kind, lat, lon, stalls, food: []}));
 for (const [v, name, cat, sells, unit, web] of FOOD) venues[v].food.push({name, cat, sells, unit, web, venue: venues[v]});
@@ -109,7 +110,7 @@ try { hidden = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
 const idOf = f => f.name + "|" + (f.venue ? f.venue.name : f.lat + "," + f.lon);
 const setHidden = h => { hidden = h; try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} };
 
-const map = L.map("map", {zoomControl: false}).setView([here.lat, here.lon], 15);
+const map = L.map("map", {zoomControl: false, preferCanvas: true}).setView([here.lat, here.lon], 15);
 map.attributionControl.setPrefix(false); // the OneMap credit itself is required by its terms
 L.control.zoom({position: "bottomright"}).addTo(map);
 const dark = matchMedia("(prefers-color-scheme:dark)");
@@ -128,11 +129,12 @@ map.on("click", e => go({lat: e.latlng.lat, lon: e.latlng.lng}, "Showing food ar
 
 const metres = (a, b) => map.distance([a.lat, a.lon], [b.lat, b.lon]);
 const far = m => m < 950 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km";
+const placeOf = f => f.venue?.name === f.name ? f.name : `${f.name} ${f.venue ? f.venue.name : "Singapore"}`;
 const mapUrl = f => f.venue
-  ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${f.name} ${f.venue.name} Singapore`)
+  ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${placeOf(f)} Singapore`)
   : `https://www.google.com/maps/search/${encodeURIComponent(f.name)}/@${f.lat},${f.lon},18z`;
-const menuUrl = f => f.web || "https://www.google.com/search?q=" + encodeURIComponent(`${f.name} ${f.venue ? f.venue.name : "Singapore"} menu`);
-const about = f => [f.sells || (CATS[f.cat] === "Other" ? "" : CATS[f.cat]), f.unit].filter(Boolean).join(", ");
+const menuUrl = f => f.web || "https://www.google.com/search?q=" + encodeURIComponent(`${placeOf(f)} menu`);
+const about = f => [f.sells || (/^Other/.test(CATS[f.cat]) ? "" : CATS[f.cat]), f.unit].filter(Boolean).join(", ");
 
 // Everything in reach, as groups: one per venue, plus one for street shops. Ignores the cuisine choice.
 function nearby() {
@@ -162,14 +164,16 @@ function draw(keepList) {
   const total = shown.reduce((n, g) => n + g.food.length, 0);
   $("pick").hidden = true;
   $("only").hidden = !only; if (only) $("onlyname").textContent = only.name;
-  $("cats").replaceChildren(...[null, ...CATS.keys()].filter(c => c === null || count[c] || c === cat).map(c => {
+  const chips = cs => cs.filter(c => c === null || count[c] || c === cat).map(c => {
     const b = el("button", c === null ? "Anything" : CATS[c] + " ");
     if (c !== null) b.append(el("small", count[c] || 0));
     b.setAttribute("aria-pressed", c === cat); b.id = "cat-" + c;
-    b.onclick = () => { cat = c; draw(); $("cat-" + c)?.focus(); }; return b;
-  }));
+    b.onclick = () => { cat = c; draw(); $("cat-" + c)?.focus({preventScroll: true}); $("rtitle").scrollIntoView({behavior: calm() ? "auto" : "smooth"}); }; return b;
+  });
+  const all = [...CATS.keys()], sets = [["Hawker centres and coffee shops", chips(all.slice(STALLS_FROM))], ["Restaurants and shops", chips(all.slice(0, STALLS_FROM))]];
+  $("cats").replaceChildren(...chips([null]), ...sets.filter(s => s[1].length).flatMap(([t, cs]) => [el("h3", t), ...cs]));
   $("rtitle").textContent = total ? `${total.toLocaleString()} ${cat === null ? "places to eat" : "for " + CATS[cat]}` : "Nothing found here";
-  $("any").disabled = !total; $("openwheel").disabled = !wheelCats().length;
+  $("any").disabled = !total; $("openwheel").disabled = !wheelCats(true).length && !wheelCats(false).length;
   $("unhide").hidden = !hidden.length; $("unhide").textContent = `Bring back ${hidden.length} hidden`;
 
   const hits = new Map(shown.map(g => [g.venue, g.food.length])), reach = new Set(groups.map(g => g.venue));
@@ -184,7 +188,7 @@ function draw(keepList) {
 
   if (keepList === true) return;
   $("results").replaceChildren(...shown.map((g, i) => {
-    const d = el("details"), s = el("summary", g.venue ? g.venue.name : "Outside malls and hawker centres"), ul = el("ul");
+    const d = el("details"), s = el("summary", g.venue ? g.venue.name : "Other shops nearby"), ul = el("ul");
     s.append(el("span", [g.venue && KIND[g.venue.kind], far(g.d), `${g.food.length} listed` + (g.venue?.stalls > g.venue?.food.length ? ` (about ${g.venue.stalls} stalls in all)` : "")].filter(Boolean).join(", ")));
     const fill = () => { if (d.open && !ul.children.length) ul.append(...g.food.slice(0, 250).map(item)); };
     d.append(s, ul); d.ontoggle = fill; d.open = !!only || cat !== null && i < 3; fill(); return d;
@@ -193,7 +197,7 @@ function draw(keepList) {
 }
 function show(f) {
   $("pname").textContent = f.name;
-  $("pwhere").textContent = [about(f), f.venue ? f.venue.name : "", far(metres(here, f.venue || f))].filter(Boolean).join(", ");
+  $("pwhere").textContent = [about(f), f.venue && f.venue.name !== f.name ? f.venue.name : "", far(metres(here, f.venue || f))].filter(Boolean).join(", ");
   $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pick").hidden = false;
   $("pick").scrollIntoView({block: "nearest", behavior: calm() ? "auto" : "smooth"});
 }
@@ -218,13 +222,17 @@ function locate() {
 }
 
 // Wheel
-let turn = 0, won = null, timer = 0;
-function wheelCats() {
+let turn = 0, won = null, timer = 0, stalls = true; // stalls: hawker food on the wheel, otherwise restaurants
+function wheelCats(st) {
   const s = new Set(nearby().flatMap(g => g.food.map(f => f.cat)));
-  return [...s].filter(c => !NOT_ON_WHEEL.includes(c)).sort((a, b) => a - b);
+  return [...s].filter(c => !NOT_ON_WHEEL.includes(c) && c >= STALLS_FROM === st).sort((a, b) => a - b);
 }
 function openWheel() {
-  const cs = wheelCats(), n = cs.length, step = 360 / n, at = (deg, r) => [r * Math.sin(deg * Math.PI / 180), -r * Math.cos(deg * Math.PI / 180)].map(x => x.toFixed(2)).join(" ");
+  const both = wheelCats(true).length && wheelCats(false).length;
+  if (!wheelCats(stalls).length) stalls = !stalls;
+  $("wset").hidden = !both; $("wstalls").setAttribute("aria-pressed", stalls); $("wrest").setAttribute("aria-pressed", !stalls);
+  clearTimeout(timer); $("spin").textContent = "Spin";
+  const cs = wheelCats(stalls), n = cs.length, step = 360 / n, at = (deg, r) => [r * Math.sin(deg * Math.PI / 180), -r * Math.cos(deg * Math.PI / 180)].map(x => x.toFixed(2)).join(" ");
   const fills = [["#cf2318", "#fff"], ["#fffdf2", "#241004"], ["#f47b20", "#241004"], ["#7a1a12", "#fff"], ["#ffe08a", "#241004"]];
   const svg = (t, a) => { const e = document.createElementNS("http://www.w3.org/2000/svg", t); for (const k in a) e.setAttribute(k, a[k]); return e; };
   $("wheel").replaceChildren(svg("circle", {r: 100, fill: "#cf2318", stroke: "#241004", "stroke-width": 4}), ...cs.flatMap((c, i) => {
@@ -255,6 +263,8 @@ $("shut").onclick = () => $("dlg").close();
 $("dlg").onclose = () => { clearTimeout(timer); $("spin").textContent = "Spin"; };
 
 $("openwheel").onclick = openWheel;
+$("wstalls").onclick = () => { stalls = true; openWheel(); };
+$("wrest").onclick = () => { stalls = false; openWheel(); };
 $("any").onclick = () => { // a random pick should be a meal, unless they chose otherwise or nothing else is here
   const all = matching(nearby()).flatMap(g => g.food), meals = all.filter(f => !NOT_A_MEAL.includes(f.cat));
   show(any(cat === null && meals.length ? meals : all));
@@ -267,7 +277,7 @@ $("venues").append(...venues.map(v => el("option", "", {value: v.name})));
 $("find").onchange = () => {
   const q = $("find").value.trim().toLowerCase(); if (!q) return;
   const v = venues.find(v => v.name.toLowerCase() === q) || venues.find(v => v.name.toLowerCase().includes(q));
-  if (!v) { $("status").textContent = `No mall or hawker centre called "${$("find").value}".`; return; }
+  if (!v) { $("status").textContent = `No mall, hawker centre or coffee shop called "${$("find").value}".`; return; }
   $("find").value = ""; cat = null; go({lat: v.lat, lon: v.lon}, `Showing ${v.name}.`); only = v; draw();
 };
 $("street").onchange = () => {
