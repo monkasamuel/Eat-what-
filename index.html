@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Makan where</title>
+<title>Eat what</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400;600;800&display=swap">
@@ -60,7 +60,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <body>
 <div id="map" role="application" aria-label="Map of malls, hawker centres and coffee shops"></div>
 <main id="panel">
-<header><h1>Makan where?</h1><button id="near">Near me</button></header>
+<header><h1>Eat what?</h1><button id="near">Near me</button></header>
 <p id="status" role="status"></p>
 <p class="key"><span><i style="background:#cf2318"></i>Malls</span><span><i style="background:#0a5cff"></i>Hawker centres</span><span><i style="background:#14803c"></i>Coffee shops</span></p>
 <div class="row">
@@ -76,7 +76,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <h2 id="rtitle"></h2>
 <div id="results"></div>
 <button id="unhide" hidden></button>
-<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> and NEA and HDB (data.gov.sg). What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. Menu opens the shop's own page if we have one, or a Google search.</footer>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> and NEA, HDB and HSA (data.gov.sg). What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. Menu opens the shop's own page if we have one, or a Google search.</footer>
 </main>
 <dialog id="dlg" aria-labelledby="dlgt">
 <h2 id="dlgt">Cuisines near you</h2>
@@ -86,7 +86,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <div class="row"><button class="go" id="spin">Spin</button><button id="see" hidden>Show me the stalls</button><button id="shut">Close</button></div>
 </dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous"></script>
-<script src="data.js"></script>
+<script src="data.js?v=4c1e1adf0b"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -282,7 +282,7 @@ $("find").onchange = () => {
 };
 $("street").onchange = () => {
   if (shops || !$("street").checked) return draw();
-  const s = el("script", "", {src: "shops.js"});
+  const s = el("script", "", {src: "shops.js?v=424f6dea31"});
   s.onload = () => { shops = SHOPS.map(([name, cat, sells, lat, lon, web]) => ({name, cat, sells, lat, lon, web})); draw(); };
   s.onerror = () => { s.remove(); $("street").checked = false; $("status").textContent = "Couldn't load the other shops. Try again."; };
   document.head.append(s);

@@ -1,4 +1,4 @@
-<!DOCTYPE html><meta charset="utf-8"><title>Makan where checks</title>
+<!DOCTYPE html><meta charset="utf-8"><title>Eat what checks</title>
 <!-- Serve the folder (python -m http.server) and open this page: every line should say PASS. -->
 <pre id="out"></pre><iframe id="f" style="width:400px;height:900px"></iframe>
 <script>
@@ -8,6 +8,7 @@ f.onload = async () => { try {
   const d = f.contentDocument, $ = id => d.getElementById(id), chip = t => [...d.querySelectorAll("#cats button")].find(b => b.textContent.replace(/ ?\d*$/, "") === t);
   const total = () => parseInt($("rtitle").textContent.replace(/,/g, ""));
   await wait(800);
+  ok("page asks for matching data", /data\.js\?v=\w{10}/.test(d.documentElement.outerHTML) && d.title === "Eat what");
   ok("opens with places nearby", d.querySelectorAll("#results details").length > 5);
   chip("Japanese").click();
   const n = parseInt(chip("Japanese").querySelector("small").textContent);
