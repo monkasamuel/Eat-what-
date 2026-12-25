@@ -1,5 +1,6 @@
 # Rebuilds the shop data every month and puts the site on GitHub Pages.
-# If a download or a check in build_data.py fails, nothing is published and the old site stays up.
+# If the monthly rebuild fails, nothing is published and the old site stays up.
+# After a push, a failed rebuild publishes the data files in the repo instead, so edits still go live.
 name: Refresh and publish
 on:
   schedule: [{cron: "0 20 20 * *"}]  # 21st of each month, 4am in Singapore; Overture releases mid-month
@@ -10,7 +11,7 @@ concurrency: {group: pages}
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: {name: github-pages}
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +19,10 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install overturemaps==2.2.0
       - run: python tools/build_data.py
+        id: build
+        continue-on-error: ${{ github.event_name == 'push' }}
+      - if: steps.build.outcome == 'failure'
+        run: git checkout -- data.js shops.js index.html
       - run: mkdir site && cp index.html data.js shops.js site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

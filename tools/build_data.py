@@ -149,9 +149,9 @@ def get(url, data=None):
 def osm(name):
     f = RAW / f"{name}.json"
     if REFRESH or not f.exists():
-        for i, url in enumerate(SERVERS * 2):  # one request at a time: these free servers refuse parallel ones
+        for i, url in enumerate(SERVERS * 3):  # one request at a time: these free servers refuse parallel ones
             if i >= len(SERVERS):
-                time.sleep(15)
+                time.sleep(30)
             try:
                 raw = get(url, urllib.parse.urlencode({"data": QUERIES[name]}).encode())
                 data = json.loads(raw)
@@ -163,19 +163,19 @@ def osm(name):
             except Exception as e:
                 print(f"{name}: {url} failed: {e}", file=sys.stderr)
         else:
-            raise SystemExit(f"Could not download {name}")
+            raise SystemExit(f"::error::Could not download {name}")  # GitHub shows ::error:: lines on the run page
     return json.loads(f.read_text("utf-8"))["elements"]
 
 
 def gov(dataset):
     """A data.gov.sg file. The link takes a moment to be ready, and the service refuses quick repeats."""
-    for wait in (0, 10, 20, 30):
+    for wait in (0, 10, 20, 40, 60):
         time.sleep(wait)
         try:
             return get(json.loads(get(GOV_API.format(dataset)))["data"]["url"])
         except Exception as e:
             print(f"{dataset}: {e}", file=sys.stderr)
-    raise SystemExit(f"Could not download {dataset}")
+    raise SystemExit(f"::error::Could not download {dataset}")
 
 
 def hawkers():
