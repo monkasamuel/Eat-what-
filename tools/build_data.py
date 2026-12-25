@@ -11,6 +11,7 @@ from string import capwords
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "tools" / "raw"
+SAVED = ROOT / "tools" / "saved"  # in git, because SFA's site turned GitHub's servers away
 REFRESH = "--refresh" in sys.argv
 SERVERS = ["https://overpass.kumi.systems/api/interpreter", "https://overpass-api.de/api/interpreter"]
 SG = 'area["ISO3166-1"="SG"][admin_level=2]->.sg;'
@@ -220,21 +221,31 @@ def trade_name(name, licensee):
     return n
 
 
+def saved(name, download):
+    """Fresh data when it can be had, else the copy in git."""
+    f = SAVED / name
+    if REFRESH or not f.exists():
+        try:
+            text = json.dumps(download(), ensure_ascii=False)
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(text, "utf-8")
+        except Exception as e:
+            if not f.exists():
+                raise SystemExit(f"::error::Could not download {name}: {e}")
+            print(f"::warning::Using the saved {name}, the download failed: {e}")
+    return json.loads(f.read_text("utf-8"))
+
+
 def licences():
     """Every licensed coffee shop, food court and hawker stall, from SFA's public register.
     Rows of [name or "", is the shop itself, is in a hawker centre, block and street, units, postcode, licence group].
     SFA allows no commercial reuse without permission. Licensees can be people, so their names are never kept."""
-    f = RAW / "sfa.json"
-    if REFRESH or not f.exists():
-        found = {}
+    def download():
+        found, rows = {}, []
         for i, kind in enumerate(("Foodcourt", "Coffeeshop/Eating House", "Food Court", "NEA Managed Foodstall")):  # it matches part of the type
             time.sleep(2 if i else 0)
-            try:
-                got = json.loads(get("https://www.sfa.gov.sg/api/track-record/search?" + urllib.parse.urlencode({"biz_trade_description": kind})))["trackRecords"]
-            except Exception as e:
-                raise SystemExit(f"::error::Could not download SFA licences: {e}")
+            got = json.loads(get("https://www.sfa.gov.sg/api/track-record/search?" + urllib.parse.urlencode({"biz_trade_description": kind})))["trackRecords"]
             found.update((r["ref_no"], r) for r in got)
-        rows = []
         for r in found.values():
             a, kind = title(r["appl_address"]), r["biz_trade_description"]
             shop = kind in ("Coffeeshop/Eating House", "Food Court", "Foodcourt") and r["ref_no"].endswith("000")
@@ -246,17 +257,15 @@ def licences():
                 continue
             rows.append([name, shop, kind == "NEA Managed Foodstall", f"{m[1]} {capwords(m[2])}" if m else "", re.findall(r"#(B?\d{1,2}-[\dA-Z]{1,5})", a),
                          r["postal_cd"], r["ref_no"][:-3]])
-        f.write_text(json.dumps(rows, ensure_ascii=False), "utf-8")
-    return json.loads(f.read_text("utf-8"))
+        assert len(rows) > 15000, "the register looks cut short"
+        return rows
+    return saved("sfa.json", download)
 
 
 def budget_meals():
     """Rows of [coffee shop name or "", unit, postcode, budget meals] from BudgetMealGoWhere (Singapore Open Data Licence)."""
-    f = RAW / "budget.json"
-    if REFRESH or not f.exists():
-        f.write_bytes(get("https://www.gowhere.gov.sg/budgetmeal/data/data.csv.json"))
     out = []
-    for r in json.loads(f.read_text("utf-8"))["data"]:
+    for r in saved("budget.json", lambda: json.loads(get("https://www.gowhere.gov.sg/budgetmeal/data/data.csv.json"))["data"]):
         meals = [title(re.sub(r"^\s*\d+\.\s*", "", x)) for x in (r.get("description") or "").split("\n")]
         meals = [x for x in meals if x and not re.match(r"(kopi|teh|hot|iced)\b", x, re.I)]
         name = licence_name(r["name"] or "")

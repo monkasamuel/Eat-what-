@@ -1,4 +1,5 @@
 # Rebuilds the shop data every month and puts the site on GitHub Pages.
+# SFA and BudgetMealGoWhere fall back to tools/saved; run the build with --refresh on a computer and push to renew it.
 # If the monthly rebuild fails, nothing is published and the old site stays up.
 # After a push, a failed rebuild publishes the data files in the repo instead, so edits still go live.
 name: Refresh and publish
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.13"}
       - run: pip install overturemaps==2.2.0
-      - run: python tools/build_data.py
+      - run: python tools/build_data.py --refresh
         id: build
         continue-on-error: ${{ github.event_name == 'push' }}
       - if: steps.build.outcome == 'failure'
