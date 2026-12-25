@@ -1,8 +1,8 @@
 """Rebuild data.js (malls, hawker centres, coffee shops, their food) and shops.js (food elsewhere).
 Usage: python tools/build_data.py [--refresh]      (--refresh first needs: pip install overturemaps)
-Sources: Overture Maps places, OpenStreetMap, NEA hawker centres and food licences, HDB blocks, HSA tobacco licences (data.gov.sg). Cached in tools/raw/.
+Sources: Overture Maps places, OpenStreetMap, SFA food licences, BudgetMealGoWhere, NEA hawker centres and HDB blocks (data.gov.sg). Cached in tools/raw/.
 Shops listed in closed.txt are left out."""
-import csv, hashlib, io, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request
+import hashlib, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from math import cos, hypot, radians
@@ -22,7 +22,7 @@ EXTRA = ("PLQ Mall|Paya Lebar Quarter.*|Chinatown Point|People's Park (Complex|C
          "Golden Mile Tower|Wisma Geylang Serai|Vision Exchange")
 QUERIES = {
     "food": f"""[out:json][timeout:90];{SG}(nwr["shop"="mall"]["name"](area.sg);
-nwr["amenity"~"^(restaurant|cafe|fast_food)$"]["name"](area.sg);nwr["amenity"="food_court"](area.sg);
+nwr["amenity"~"^(restaurant|cafe|fast_food)$"]["name"](area.sg);nwr["amenity"="food_court"]["name"](area.sg);
 nwr["shop"~"^(bakery|bubble_tea|pastry|confectionery)$"]["name"](area.sg););out geom;""",
     "extra": f'[out:json][timeout:60];(way["building"]["name"~"^({EXTRA})$"]{BOX};relation["building"]["name"~"^({EXTRA})$"]{BOX};);out geom;',
 }
@@ -101,13 +101,13 @@ TYPES = [(C[c], re.compile(p)) for c, p in [
 # The same idea for stalls, whose names give the dish away more often, in English, Malay, Chinese or pinyin.
 STALL_WORDS = [(C[c], re.compile(p, re.I), h) for c, p, h in [
     ("Whole coffee shops", r"food ?court|eating house|coffee ?shop|food ?house|kedai kopi|咖啡店|餐室", "Mixed stalls"),
-    ("Vegetarian stalls", r"vegetarian|vegan|素食|素|斋|齋|su shi\b", "Vegetarian food"),
+    ("Vegetarian stalls", r"vegetarian|vegan|veggie|素食|素|斋|齋|su shi\b", "Vegetarian food"),
     ("Chicken rice", r"chicken rice|nasi ayam|ji ?fan\b|鸡饭|雞飯|鷄飯", "Chicken rice"),
     ("Indian & prata", r"bir?yani|briyani|\broti\b|prata|murtabak|tandoor|tho[sh][ae]i|dosa|appam|indian|punjab|masala|dhaba|tiffin|tiffan|delhi|lahor|mamak|\bmamu\b|sup tulang|vadai|sri lanka|khan\b|印度", "Indian food"),
     ("Popiah, pau & snacks", r"soon kueh|popiah|poh ?pia|薄饼|薄餅|spring ?roll|rojak|啰惹|囉惹|curry puff|tanglin puff|old chang kee|epok|\bpau\b|\bbao\b(?! ?(zai|feng))|包子|生煎|dim ?sum|tim.?sum|点心|點心|xiao long bao|小笼包|小籠包|che+u?ng f[ua]n|肠粉|腸粉|"
      r"chwee ku?eh|水粿|\bkueh|kuih|粿(?!条|條)|you ?tiao|you char|dough stick|油条|goreng pisang|pisang|fried banana|banana fritter|香蕉炸|ota[hk]|toast|kaya|ya kun|putu|bak ?kwa|snack|xiao chi|小吃|fritter|虾饼|蝦餅|hum jin pang|gyoza|dumpling|饺|餃|muah chee|min jiang|pancake|bakery|\bbuns?\b|\bbread|xi de li", "Local snacks"),
     ("Dessert stalls", r"dessert|chendol|cendol|ice ?ka[ck]h?ang|tau ?huay|tau ?huey|dou ?hua|soya ?bean|soy ?fresh|beancurd|bean curd|豆花|豆香|gelato|ice ?cream|yogh?urt|cheng t[ei]ng|清汤$|ah balling|tang ?yuan|汤圆|湯圓|waffle|甜品|糖水|\bcakes?\b(?<!carrot cake)(?<!fish cake)", "Desserts"),
-    ("Mixed rice & porridge", r"economic|economy|mixed (veg|rice)|cai ?png|cai ?fan|chai ?fan|za ?cai|菜饭|菜飯|杂菜|雜菜|経?经济|經濟|curry rice|咖喱饭|咖喱飯|rice garden|scissors|chang cheng|porridge|congee|粥|糜|\bmui\b|\bzhou pin\b", "Rice with dishes, or porridge"),
+    ("Mixed rice & porridge", r"economic|economy|mixed (veg|rice)|cai ?png|cai ?fan|chai ?fan|za ?cai|菜饭|菜飯|杂菜|雜菜|経?经济|經濟|curry rice|咖喱饭|咖喱飯|rice garden|scissors|chang cheng|porridge|congee|pao ?fan\b|粥|糜|\bmui\b|\bzhou pin\b", "Rice with dishes, or porridge"),
     ("Yong tau foo", r"yong t(au|ou|ow|ao) f[ou]o?|(niang|liang) (dou|tou) ?fu|ampang|酿豆腐|釀豆腐|\btofu\b|tofully", "Yong tau foo"),
     ("Roast & braised meat", r"\broast|char si[eu]w|char siu|siew mei|shao la|烧腊|燒臘|\bduck|鸭|鴨|braised|卤(?!面|麵)|滷(?!面|麵)|soya? sauce chicken|hawker chan|了凡|kway chap|kueh chap|粿汁|猪脚|豬腳|trotter|烧味|燒味|叉烧|ya fan", "Roast or braised meats"),
     ("Malay & nasi lemak", r"nasi|padang|penye[tk]|warung|waroeng|warong|mee rebus|mee siam|mee soto|\bsoto\b|ikan bakar|lontong|malay\b|indonesia|muslim|makcik|mak ?long|geprek|bakso|selera|kampong|kampung|rempah|bumbu|\bayam\b|sambal|rendang|lemaq|lemak|椰浆饭|椰漿飯|\bh(a|)jh?i?\b|pondok|\bmasak", "Malay or Indonesian food"),
@@ -118,10 +118,10 @@ STALL_WORDS = [(C[c], re.compile(p, re.I), h) for c, p, h in [
     ("Satay & BBQ", r"satay|\bsate\b|沙爹|\bbbq|barbe[cq]ue|烧烤|燒烤|chicken wing|\bwings\b|stingray|grilled fish|烤", "Satay or barbecue"),
     ("Noodle stalls", r"laksa|辣沙|叻沙|bak ?chor|ba chor|肉脞|rou cuo|minced (meat|pork)|wanton|wonton|wan ?tan|云吞|雲吞|one ton|prawn|虾面|蝦麵|lor mee|卤面|ban ?mian|板面|mee hoon k|mian fen|sheng mian|hor ?fun|河粉|mee pok|bee ?hoon|米粉|fish ?balls?|yu ?yuan|鱼圆|魚圓|鱼丸|魚丸|kolo|"
      r"sekfun|beef (noodle|king|house)|牛肉|la ?mian|拉面|拉麵|bi tai|k[wu][ae]y teow|guo tiao|粿条|粿條|noodle|\bmian\b|\bmee\b|[面麵麪]", "Noodles"),
-    ("Jap & Korean stalls", r"korea|bibim|seoul|kimchi|bulgogi|韩|韓|ramen|udon|soba|sushi|donburi|\bdon\b|tempura|yakitori|tonkatsu|teppan|unagi|japan|日本|hakata|hanamaru|maruhachi|sukiya|takoyaki", "Japanese or Korean food"),
+    ("Jap & Korean stalls", r"korea|bibim|seoul|kimchi|bulgogi|韩|韓|ramen|udon|soba|sushi|donburi|\bdon\b|tempura|yakitori|tonkatsu|teppan|pepper lunch|unagi|japan|日本|hakata|hanamaru|maruhachi|sukiya|takoyaki", "Japanese or Korean food"),
     ("Thai & Viet stalls", r"\bthai|tom ?yum|mookata|泰|basil|\bsoi\b|vietnam|viet\b|\bpho\b|b[aá]nh m[iìīý]|越南", "Thai or Vietnamese food"),
-    ("Western stalls", r"western|westurn|steak|\bgrill|bistro|fish ?& ?co|astons|chicken chop|西餐|鸡扒|雞扒|鸡排|burger|pizza|pasta|spaghetti|mcdonald|\bkfc\b|subway|jollibee|popeyes|texas chicken|fried chicken|tenderbest|skinny chef|botak jones|kebab|shawarma|turkish|mediterran|mexic|taco|salad|charr|osteria|saizeriya", "Western food"),
-    ("Zi char & seafood", r"zi ?char|tze ?char|zhi ?char|cze ?char|煮炒|小炒|seafood|海鲜|海鮮|\bcrabs?\b|蟹|crayfish|fish ?head|鱼头|魚頭|hai ?xian|tai pai tong|大排档|大排檔|大牌档|private kitchen|\bwok\b|小厨|小廚|飯莊|饭庄|菜馆|菜館|curry fish", "Zi char or seafood"),
+    ("Western stalls", r"western|westurn|steak|\bgrill|bistro|fish ?& ?co|astons|chicken chop|西餐|鸡扒|雞扒|鸡排|burger|pizza|pasta|spaghetti|mcdonald|\bkfc\b|subway|jollibee|popeyes|texas chicken|fried chicken|tenderbest|skinny chef|botak jones|kebab|shawarma|turkish|mediterran|mexic|taco|salad|charr|osteria|saizeriya|bagel|amigo's|burnnit", "Western food"),
+    ("Zi char & seafood", r"zi ?char|tze ?char|zhi ?char|cze ?char|煮炒|小炒|seafood|海鲜|海鮮|sea food|\bcrabs?\b|蟹|crayfish|fish ?head|鱼头|魚頭|hai ?xian|tai pai tong|大排档|大排檔|大牌档|private kitchen|\bwok\b|小厨|小廚|飯莊|饭庄|菜馆|菜館|curry fish", "Zi char or seafood"),
     ("Drinks stalls", r"coffee|\bkopi|\bcafe|café|cafeteria|咖啡|茶室|\bteh\b|\btea\b|cha shi|sarabat|茶|\bdrinks?\b|beverage|minuman|yin ?pin|饮|飲|juice|sugar ?cane|甘蔗|水果|fruit|smoothie|bubble tea|\bliho\b|\bkoi\b|brew|\bbeer\b|espresso|roaster", "Kopi, tea and drinks"),
     ("Mixed rice & porridge", r"\brice\b|饭|飯", "Rice dishes"),
     ("Chicken rice", r"chicken|鸡|雞|hainan", "Chicken dishes"),
@@ -185,57 +185,83 @@ def hawkers():
     return json.loads(f.read_text("utf-8"))["features"]
 
 
-def hdb_coffee_shops():
-    """Rows of [block and street, unit, postcode, lon, lat, stalls].
-    The last public licence list (2016) has one line per stall, so 4+ at one unit is a coffee shop or food court.
-    They seldom move, and any whose block has since gone from HDB's current list is dropped."""
-    f = RAW / "coffee.json"
+def hdb_blocks():
+    """Postcode -> [lon, lat] for HDB blocks."""
+    f = RAW / "blocks.json"
     if REFRESH or not f.exists():
         blocks = {}
         for b in json.loads(gov("d_16b157c52ed637edd6ba1232e026258d"))["features"]:
             g = b["geometry"]
             ring = g["coordinates"][0] if g["type"] == "Polygon" else g["coordinates"][0][0]
             blocks[b["properties"]["POSTAL_COD"]] = [sum(p[i] for p in ring) / len(ring) for i in (0, 1)]
-        units = defaultdict(list)
-        for r in csv.DictReader(io.StringIO(gov("d_227473e811b09731e64725f140b77697").decode("utf-8-sig"))):
-            m = re.match(r"(?:BLK )?(\w+) (.+?) #(B?\d+-\w+).*SINGAPORE (\d{6})\s*$", r["premises_address"])
-            if m and m[4] in blocks:
-                units[m[4], m[3]].append((f"Blk {m[1].upper()} {capwords(m[2])}", r["grade"]))
-        # The operator's own licence is ungraded ("na"); only the stalls get grades.
-        rows = [[ls[0][0], unit, code, *blocks[code], sum(g != "na" for _, g in ls)] for (code, unit), ls in units.items()
-                if len(ls) >= 4 and any(g == "na" for _, g in ls)]
-        f.write_text(json.dumps(rows), "utf-8")
+        f.write_text(json.dumps(blocks), "utf-8")
     return json.loads(f.read_text("utf-8"))
 
 
 def licence_name(s):
     """'BIG FAMILY PTE LTD' -> 'Big Family'. Capitals stay where a word has no vowels, as in KPT or GHK."""
-    s = re.sub(r"\(?\b(private limited|pte\.? ?ltd|llp)\b\.?\)?|\(?(drinks? )?(stall|counter)\b.*", "", s, flags=re.I).strip(" ,.(")
-    return " ".join(w if not re.search("[aeiouy]", w, re.I) else w.capitalize() for w in s.split())
+    if re.search(r"\w@[\w-]+\.\w", s):  # some licences give an email address as the name
+        return ""
+    n = re.sub(r"\(?\b(private limited|pte\.? ?ltd|llp)\b\.?\)?|\(?\b(mr|unit) ?(no\.?)? ?\d+\b\)?|\(?\b(drinks? )?(stall|counter)\b.*", "", title(s), flags=re.I).strip(" ,.(-")
+    if not n and re.search("drink", s, re.I):
+        return "Drinks stall"
+    return " ".join(w if not re.search("[aeiouy]", w, re.I) else w[0] + w[1:].lower() if w.isupper() else w[0].upper() + w[1:] for w in n.split())
 
 
-def tobacco_licences():
-    """Rows of [shop name or "", address, unit, postcode, is surely a coffee shop] from the tobacco licence list.
-    Nearly every coffee shop is on it, it is current, and it has shop names. Minimarts are left out.
-    A licensee can be a person, so that name is used only when it is plainly a business."""
-    f = RAW / "tobacco.csv"
+def trade_name(name, licensee):
+    """The name on the licence if it says something to a customer, else "". Never a person's own name."""
+    n = licence_name(name or "")
+    if n.lower() in ("", "na", "n.a", "nil", "tbc"):
+        return ""
+    dish = any(rx.search(n) for _, rx, _ in STALL_WORDS)
+    words = lambda t: set(re.findall(r"\w+", t.lower()))
+    if not dish and (re.search(r"\b(pte|private)\b", name, re.I) or words(n) <= words(licensee or "") or words(licensee or "") <= words(n)):
+        return ""
+    return n
+
+
+def licences():
+    """Every licensed coffee shop, food court and hawker stall, from SFA's public register.
+    Rows of [name or "", is the shop itself, is in a hawker centre, block and street, units, postcode, licence group].
+    SFA allows no commercial reuse without permission. Licensees can be people, so their names are never kept."""
+    f = RAW / "sfa.json"
     if REFRESH or not f.exists():
-        f.write_bytes(gov("d_c5822c4f3e210a3b0625e49b3faaac09"))
-    is_shop = re.compile(r"eating ?house|coffee ?(shop|house)|food ?(court|house|hub|park|place|centre|center|gathering|loft|haven|paradise|fare)|kopitiam|koufu|\bkimly", re.I)
-    business = re.compile(r"pte\b|f ?& ?b|food|coffee|cafe|eating|restaurant", re.I)
-    mart = re.compile(r"mart\b|marts\b|market|7-eleven|cheers|fairprice|cold storage|sheng siong|provision|trading|traders|stores?\b|buzz|good price|value|petrol|esso|shell|caltex|\bspc\b|wine|liquor", re.I)
-    rows = []
-    for r in csv.DictReader(io.StringIO(f.read_text("utf-8-sig"))):
-        a, who = title(r["RetailOutletAddress"]).replace(" ,", ","), title(r["CompanyLicenseeName"])
-        m = re.match(r"(?:(.*?), )??(\d+\w?(?:/\d+\w?)*), ([A-Z][^,]+), (.*)SINGAPORE ?\((\d{6})\)$", a, re.I)
-        if not m:
-            continue
-        said = f"{m[1] or ''} {who}"
-        sure = bool(is_shop.search(a) or is_shop.search(who) or re.search(r"\bstall|drinks? counter", a, re.I))
-        if not sure and mart.search(said) or NOT_FOOD.search(re.sub(r"pte\.? ?ltd\.?|private limited", "", said + " " + m[4], flags=re.I)):
-            continue
-        rows.append([licence_name(m[1] or (who if business.search(who) else "")), f"{m[2]} {capwords(m[3])}", unit_of(m[4]), m[5], sure])
-    return rows
+        found = {}
+        for i, kind in enumerate(("Foodcourt", "Coffeeshop/Eating House", "Food Court", "NEA Managed Foodstall")):  # it matches part of the type
+            time.sleep(2 if i else 0)
+            try:
+                got = json.loads(get("https://www.sfa.gov.sg/api/track-record/search?" + urllib.parse.urlencode({"biz_trade_description": kind})))["trackRecords"]
+            except Exception as e:
+                raise SystemExit(f"::error::Could not download SFA licences: {e}")
+            found.update((r["ref_no"], r) for r in got)
+        rows = []
+        for r in found.values():
+            a, kind = title(r["appl_address"]), r["biz_trade_description"]
+            shop = kind in ("Coffeeshop/Eating House", "Food Court", "Foodcourt") and r["ref_no"].endswith("000")
+            m = re.match(r"0*(\w[\w/-]*) ([^#,]+?)(?= ?#|,| Singapore)", a)
+            name = licence_name(r["business_name"] or "") if shop else trade_name(r["business_name"], r["lic_name"])
+            if shop and (name.lower() in ("", "na") or not re.search(r"food|coffee|kopi|eating|cafe|pte|ltd|\d", r["business_name"], re.I) and not trade_name(r["business_name"], r["lic_name"])):
+                name = ""
+            if re.search(r"dormitor|\bcamp\b|prison|\bschool\b|air ?base|naval", a, re.I):
+                continue
+            rows.append([name, shop, kind == "NEA Managed Foodstall", f"{m[1]} {capwords(m[2])}" if m else "", re.findall(r"#(B?\d{1,2}-[\dA-Z]{1,5})", a),
+                         r["postal_cd"], r["ref_no"][:-3]])
+        f.write_text(json.dumps(rows, ensure_ascii=False), "utf-8")
+    return json.loads(f.read_text("utf-8"))
+
+
+def budget_meals():
+    """Rows of [coffee shop name or "", unit, postcode, budget meals] from BudgetMealGoWhere (Singapore Open Data Licence)."""
+    f = RAW / "budget.json"
+    if REFRESH or not f.exists():
+        f.write_bytes(get("https://www.gowhere.gov.sg/budgetmeal/data/data.csv.json"))
+    out = []
+    for r in json.loads(f.read_text("utf-8"))["data"]:
+        meals = [title(re.sub(r"^\s*\d+\.\s*", "", x)) for x in (r.get("description") or "").split("\n")]
+        meals = [x for x in meals if x and not re.match(r"(kopi|teh|hot|iced)\b", x, re.I)]
+        name = licence_name(r["name"] or "")
+        out.append(["" if name.lower() in ("tbc", "nil", "na") else name, unit_of(r["address"]), r["postalCode"], "; ".join(meals)])
+    return out
 
 
 def overture():
@@ -402,7 +428,6 @@ class Venue:
     def __init__(self, name, kind, x, y, codes=(), outline=(), stalls=0, unit="", web="", addr="", blank=False, exact=True):
         self.name, self.kind, self.x, self.y, self.stalls = name, kind, x, y, stalls
         self.unit, self.web, self.addr, self.blank, self.exact = unit, web, addr, blank, exact
-        self.current = False
         self.codes, self.outline, self.food = set(codes), list(outline), {}
 
 
@@ -478,86 +503,93 @@ def main():
     closed, shut = closed_list(), set()
     rows = [(title(p[0]), p[1], p[3], p[4], p[5], p[6], p[2], p[9], p[2] < 0.7 or p[8] < year_ago) for p in places
             if p[7] and p[2] >= 0.55 and not BAR.search(p[1])]
-    unnamed = []
     for e in food:
         t = e["tags"]
         if not is_mall(e) and (t.get("amenity") in ("restaurant", "cafe", "fast_food", "food_court") or t.get("shop") in ("bakery", "bubble_tea", "pastry", "confectionery")):
             if "name" not in t:
-                unnamed.append(point(e))
                 continue
             kind = "food_court" if t.get("amenity") == "food_court" else t.get("cuisine") or t.get("shop") or t["amenity"]
             rows.append((title(t.get("name:en") or t["name"]), kind, t.get("addr:unit", ""), t.get("addr:postcode", ""), *point(e), 0.9,
                          web_page(t.get("website"), t.get("contact:website"), t.get("contact:facebook")), False))
     names = {key(v.name) for v in venues}
 
-    # Coffee shops and food courts outside malls and hawker centres: licensed ones first, then mapped ones.
-    shops, used = [], set()
-    for addr, unit, code, x, y, stalls in hdb_coffee_shops():
-        if not home(x, y, code):
-            shops.append(Venue("Coffee shop", 2, x, y, [code], stalls=stalls, unit=unit, addr=addr, blank=True, exact=False))
-    # The licence list is from 2016, so take today's names, and shops opened since, from the tobacco licences.
-    def licensed(v, name):
-        v.current = True
-        if v.blank and name:
-            v.name, v.blank = name, False
-    other = []
-    for name, addr, unit, code, sure in tobacco_licences():
-        same = [v for v in shops if code in v.codes and v.unit == unit]
-        if same:
-            licensed(same[0], name)
-        elif sure:
-            other.append((name, addr, unit, code))
-    for name, addr, unit, code in other:
-        # Units get renumbered, so a licence elsewhere in the block belongs to a shop there that has none.
-        moved = [v for v in shops if code in v.codes and not v.current]
-        if moved:
-            licensed(moved[0], name)
-            moved[0].unit = unit or moved[0].unit
-        elif at_code.get(code) and not home(*centre(at_code[code]), code) and not is_closed(name, "", closed):
-            shops.append(Venue(name or "Coffee shop", 2, *centre(at_code[code]), [code], unit=unit, addr=addr, blank=not name, exact=False))
-            shops[-1].current = True
-    for i, (name, kind, addr, code, x, y, conf, web, doubtful) in enumerate(rows):
-        if doubtful or kind != "food_court" and classify(name, "")[0] != C["Food court & kopitiam"] or NOT_FOOD.search(name) or len(name) > 70 \
-                or home(x, y, code) or is_closed(name, "", closed) or name.startswith("(") and name.endswith(")"):
+    # Coffee shops and food courts outside malls and hawker centres, then every licensed stall.
+    blocks, register = hdb_blocks(), licences()
+    def spot(code):
+        return blocks.get(code) or at_code.get(code) and centre(at_code[code])
+    shops, at_unit, by_ref, lost = [], {}, {}, 0
+    for name, is_shop, _, addr, units, code, ref in register:
+        if not is_shop or NOT_FOOD.search(name) or is_closed(name, "", closed):
             continue
-        used.add(i)
+        at = spot(code)
+        if not at:
+            lost += 1
+            continue
+        v = home(*at, code)
+        if v and v.kind == 0:  # a mall's food court is one of the mall's places, and its stalls are listed there too
+            v.food.setdefault(key(name or "Food court"), [name or "Food court", C["Food court & kopitiam"], "Mixed stalls", "#" + units[0] if units else "", 1, "", True])
+        v = v or next((at_unit[code, u] for u in units if (code, u) in at_unit), None)
+        if not v:
+            v = Venue(name or "Coffee shop", 2, *at, [code], unit=units[0] if units else "", addr=("Blk " if code in blocks else "") + addr, blank=not name, exact=False)
+            shops.append(v)
+        by_ref[ref] = v
+        at_unit.update(((code, u), v) for u in units if v.kind == 2)
+    at_block = defaultdict(list)
+    for v in shops:
+        for c in v.codes:
+            at_block[c].append(v)
+    meals = {}
+    for name, unit, code, text in budget_meals():
+        v = at_unit.get((code, unit)) or (at_block[code][0] if len(at_block[code]) == 1 else None)
+        if v:
+            meals[id(v)] = text
+            if name:  # what the sign says, where the licence often has a company
+                v.name, v.blank = name, False
+
+    used = set()
+    for i, (name, kind, addr, code, x, y, conf, web, doubtful) in enumerate(rows):
+        if doubtful or kind != "food_court" and classify(name, "")[0] != C["Food court & kopitiam"] or NOT_FOOD.search(name) or len(name) > 70 or home(x, y, code):
+            continue
         unit = unit_of(addr)
         near = [v for v in shops if metres(x, y, v.x, v.y) < (30 if v.exact else 60) or code and code in v.codes]
         near = [v for v in near if not (unit and v.unit and unit != v.unit)]
-        if not near:
-            shops.append(Venue(name, 2, x, y, [code], unit=unit, web=web, addr=re.split(r",| ?#|\(| B?\d+-\d", title(addr))[0].strip()))
-            continue
-        v = min(near, key=lambda v: (v.unit != unit, metres(x, y, v.x, v.y)))
-        v.web, v.current = v.web or web, True
-        if v.blank:
-            v.name, v.blank = name, False
-        if not v.exact:  # we only had the block
-            v.x, v.y, v.exact = x, y, True
-    for x, y in unnamed:
-        if not home(x, y, "") and all(metres(x, y, v.x, v.y) > 60 for v in shops):
-            near = min((p for p in places if p[3] and abs(p[5] - x) < .001 and abs(p[6] - y) < .001), key=lambda p: metres(x, y, p[5], p[6]), default=None)
-            road = near and re.match(r"(?:blk |block )?\d+\w* [a-z][\w' ]+", near[3], re.I)
-            if road:
-                shops.append(Venue(f"Food court near {title(road[0])}", 2, x, y))
-    # A 2016 coffee shop with no cigarette licence, no name and no stall listed at its unit or block has most likely closed.
-    listed = {(r[3], unit_of(r[2])) for r in rows if unit_of(r[2]) or is_stall(r[0], r[1])}
-    gone = [v for v in shops if v.blank and not v.exact and not v.current and not any((c, u) in listed for c in v.codes for u in (v.unit, ""))]
-    print("2016 coffee shops with no licence or listing now:", len(gone), [v.addr for v in gone])
-    shops = [v for v in shops if v not in gone]
+        if near:
+            used.add(i)
+            v = min(near, key=lambda v: (v.unit != unit, metres(x, y, v.x, v.y)))
+            v.web = v.web or web
+            if v.blank:
+                v.name, v.blank = name, False
+            if not v.exact:  # we only had the block
+                v.x, v.y, v.exact = x, y, True
     for v in shops:
         base = key(v.name)
-        # "Kimly Coffeeshop" alone could be any of twenty, so add the address unless the name already has the block number.
+        # "Kimly Coffeeshop" alone could be any of seventy, so add the address unless the name already has the block number.
         block = re.search(r"\d+\w*", v.addr)
         if block and block[0].lower() not in v.name.lower():
             v.name += ", " + v.addr
-        v.food[base] = [v.name, C["Whole coffee shops"], "Mixed stalls", "#" + v.unit if v.unit else "", 1, v.web]
-    at_unit = {(c, v.unit): v for v in shops if v.unit for c in v.codes - {""}}
+        v.food[base] = [v.name, C["Whole coffee shops"], "Budget meals: " + meals[id(v)] if meals.get(id(v)) else "Mixed stalls", "#" + v.unit if v.unit else "", 1, v.web, True]
     venues += shops
 
-    at_block = defaultdict(list)
-    for v in shops:
-        for c in v.codes - {""}:
-            at_block[c].append(v)
+    orphans = 0
+    for name, is_shop, is_hawker, _, units, code, ref in register:
+        if is_shop:
+            continue
+        at = spot(code)
+        if is_hawker:
+            v = next((v for v in by_code.get(code, []) if v.kind), None) or at and min(centres, key=lambda v: metres(*at, v.x, v.y))
+            v = v if v and (code in v.codes or metres(*at, v.x, v.y) < 150) else None
+        else:
+            v = by_ref.get(ref) or next((at_unit[code, u] for u in units if (code, u) in at_unit), None) or at and home(*at, code) \
+                or (at_block[code][0] if len(at_block[code]) == 1 else None)
+        if not v:
+            orphans += 1
+            continue
+        if v.kind == 2:
+            v.stalls += 1
+        if name and not is_closed(name, v.name, closed):
+            unit = "#" + units[0] if units else ""
+            v.food.setdefault(f"{key(name)}|{unit}", [name, *classify(name, "", True), unit, 1, "", True])
+    print(f"register: {len(register)} licences, {lost} shops not located, {orphans} stalls without a listed coffee shop")
 
     def stall_in(name, kind, x, y, unit, code):
         """The coffee shop a listing belongs to, when it gives no unit number that says otherwise.
@@ -570,6 +602,7 @@ def main():
             return v
         return min(at_block[code], key=dist, default=None) if stall and code and not unit else None
 
+    moved_on = 0
     street = {}
     for i, (name, kind, addr, code, x, y, conf, web, doubtful) in enumerate(rows):
         if i in used or NOT_FOOD.search(name) or key(name) in names or len(name) > 70:
@@ -588,8 +621,14 @@ def main():
             # The same shop often appears with and without a suffix, e.g. "Jollibee" and "Jollibee Waterway Point".
             same = next((o for o in v.food if o == k or min(len(o), len(k)) >= 5 and (o.startswith(k) or k.startswith(o))), None)
             unit = "#" + unit if unit else ""
-            if same is None:
-                v.food[k] = [name, c, hint, unit, conf, web]
+            now = v.kind == 1 and unit and next((f for f in v.food.values() if f[3] == unit and f[6]), None)
+            if same is None and now:  # a hawker unit holds one stall, and the register says who is there now
+                if now[1] == c:
+                    now[0], now[5] = max(now[0], name, key=len), now[5] or web
+                else:
+                    moved_on += 1
+            elif same is None:
+                v.food[k] = [name, c, hint, unit, conf, web, False]
             else:
                 old = v.food[same]
                 old[3], old[4] = old[3] or unit, max(old[4], conf)
@@ -599,10 +638,10 @@ def main():
         elif conf >= 0.75:
             street.setdefault((key(name), round(x, 3), round(y, 3)), [name, c, hint, round(y, 5), round(x, 5), web])
 
-    print("on closed.txt:", sorted(shut), "\nreplaced by a newer tenant:", sum(drop_replaced(v.food) for v in venues if v.kind == 0))
+    print("on closed.txt:", sorted(shut), "\nhawker units with a newer tenant:", moved_on, "\nmall units with a newer tenant:", sum(drop_replaced(v.food) for v in venues if v.kind == 0))
     venues.sort(key=lambda v: v.name.lower())
     dump = lambda rs: "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rs) + "\n]"
-    head = "// Generated by tools/build_data.py from Overture Maps (CDLA-Permissive 2.0), OpenStreetMap (ODbL) and NEA via data.gov.sg.\n"
+    head = "// Generated by tools/build_data.py from Overture Maps (CDLA-Permissive 2.0), OpenStreetMap (ODbL), SFA, HDB, NEA and GovTech.\n"
     foods = [[i, *f[:4], f[5]] for i, v in enumerate(venues) for f in sorted(v.food.values(), key=lambda f: f[0].lower())]
     (ROOT / "data.js").write_text(
         head + f"const CATS = {json.dumps(CATS)};\nconst STALLS_FROM = {STALLS_FROM}; // groups from here on are hawker and coffee shop stalls\n// name, 0 mall / 1 hawker centre / 2 coffee shop, lat, lon, official stall count\n"
@@ -622,7 +661,7 @@ def main():
     # Self-check: a broken source or match rule shows up as one of these falling short.
     size = {v.name: len(v.food) for v in venues}
     assert size["VivoCity"] > 80 and size["ION Orchard"] > 50, (size["VivoCity"], size["ION Orchard"])
-    assert len(shops) > 700 and len(centres) >= 115 and len(foods) > 8000
+    assert len(register) > 15000 and len(shops) > 900 and len(centres) >= 115 and len(foods) > 8000
     assert is_closed("Privé Café", "x", [("prive", "")]) and not is_closed("Privet", "x", [("prive", "")])
     assert web_page("", None, "javascript:alert(1)", "https://a.sg/menu") == "https://a.sg/menu" and web_page("https://") == ""
     assert is_closed("The Kith", "ION", [("kith", "ion")]) and not is_closed("Kith", "nex", [("kith", "ion")])
@@ -632,7 +671,9 @@ def main():
                     "Haji Mee Soto": "Malay & nasi lemak", "Yuvaan Indian Muslim Food": "Indian & prata", "Mei Nv 卤面": "Noodle stalls", "Hock Heng Delights": "Other stalls"}.items():
         assert stall(n) == want, (n, stall(n))
     assert page.count("?v=") == 2 and is_stall("Ah Huat Prawn Noodle", "restaurant") and not is_stall("KFC", "fast_food_restaurant") and not is_stall("Toast Box", "cafe")
-    assert licence_name("KPT (JT) PTE LTD") == "KPT (JT)" and licence_name("BIG FAMILY") == "Big Family"
+    assert trade_name("TAN AH KOW", "TAN AH KOW") == "" and trade_name("DUCK RICE", "TAN AH KOW") == "Duck Rice" and trade_name("Ah Kow (Mr 3)", "X") == "Ah Kow" and trade_name("DUCKRICE@GMAIL.COM", "X") == ""
+    assert not [f for f in foods if re.search(r"\w@[\w-]+\.\w", str(f[1]))], "an email address is in the data"
+    assert licence_name("DRINKS STALL") == "Drinks stall" and licence_name("BIG FAMILY") == "Big Family"
     assert classify("Tian Tian Hainanese Chicken Rice", "")[1] == "Chicken rice" and classify("X", "thai_restaurant") == (C["Thai"], "Thai")
 
 
