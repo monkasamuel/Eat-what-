@@ -34,8 +34,8 @@ details{background:var(--card);border-radius:8px;margin-bottom:8px}
 summary{padding:12px;font-weight:800}
 summary span{font-weight:400;font-size:14px;display:block;padding-left:17px}
 ul{list-style:none;margin:0;padding:0 12px 8px}
-li{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;border-top:1px solid color-mix(in srgb,var(--line) 30%,transparent)}
-li a{flex:1 1 110px;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywhere}
+li{display:flex;align-items:center;gap:4px;border-top:1px solid color-mix(in srgb,var(--line) 30%,transparent)}
+li a{flex:1;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywhere}
 li a:hover b{text-decoration:underline}
 li small{display:block;font-size:14px}
 li a.menu{flex:none;font-size:14px;text-decoration:underline;padding:12px 6px}
@@ -55,6 +55,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 .leaflet-container{font:inherit;background:light-dark(#dfe6ea,#10212b)}
 .leaflet-container .leaflet-control-attribution{font-size:11px;background:light-dark(#fffc,#2b0d0bcc);color:var(--ink)}.leaflet-container .leaflet-control-attribution a{color:inherit}
 .key{font-size:14px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px}.key span{margin-right:14px}
+@media(max-width:480px){li:has(.menu){flex-wrap:wrap}li:has(.menu) a:first-child{flex:1 0 100%;padding-bottom:0}li:has(.menu) .vote:nth-child(2){margin-left:-6px}}
 @media(min-width:900px){body{display:grid;grid-template-columns:minmax(0,1fr) 440px;height:100vh}#map{height:100vh;order:0}#panel{overflow-y:auto}}
 </style>
 </head>
