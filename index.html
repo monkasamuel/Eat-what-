@@ -39,8 +39,8 @@ li a{flex:1;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywh
 li a:hover b{text-decoration:underline}
 li small{display:block;font-size:14px}
 li a.menu{flex:none;font-size:14px;text-decoration:underline;padding:12px 6px}
-.vote{min-width:40px}#pvote{display:flex;justify-content:center;gap:8px;margin-top:10px}#pvote .vote{font-size:20px;min-width:56px;background:#fff;border-color:#241004}#panel .vote[aria-pressed=true]{background:#1f5fbf}
-li button{border:0;font-size:14px;font-weight:400;padding:6px}li button:not([aria-pressed=true]){background:none}li .vote:not([aria-pressed=true]){opacity:.65}
+#ask{background:var(--card);border-radius:8px;padding:14px}#ask .row{margin-top:10px}
+li button{border:0;font-size:14px;font-weight:400;background:none;padding:6px}
 #pick{background:#fffdf2;color:#241004;border:5px solid #241004;border-radius:8px;padding:14px;text-align:center}
 #pick h2{color:var(--red);font-size:26px;overflow-wrap:anywhere}
 #pick .btn{display:inline-flex;align-items:center;margin-top:10px;text-decoration:none;background:#fff;color:#241004;border-color:#241004}
@@ -55,7 +55,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 .leaflet-container{font:inherit;background:light-dark(#dfe6ea,#10212b)}
 .leaflet-container .leaflet-control-attribution{font-size:11px;background:light-dark(#fffc,#2b0d0bcc);color:var(--ink)}.leaflet-container .leaflet-control-attribution a{color:inherit}
 .key{font-size:14px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px}.key span{margin-right:14px}
-@media(max-width:480px){li:has(.menu){flex-wrap:wrap}li:has(.menu) a:first-child{flex:1 0 100%;padding-bottom:0}li:has(.menu) .vote:nth-child(2){margin-left:-6px}}
+@media(max-width:480px){li:has(.menu){flex-wrap:wrap}li:has(.menu) a:first-child{flex:1 0 100%;padding-bottom:0}li:has(.menu) .menu{margin-left:-6px}}
 @media(min-width:900px){body{display:grid;grid-template-columns:minmax(0,1fr) 440px;height:100vh}#map{height:100vh;order:0}#panel{overflow-y:auto}}
 </style>
 </head>
@@ -64,6 +64,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <main id="panel">
 <header><h1>Eat what?</h1><button id="near">Near me</button></header>
 <p id="status" role="status"></p>
+<div id="ask" hidden role="group" aria-labelledby="askq"><b id="askq"></b><div class="row"><button id="yes">👍 Enjoyed it</button><button id="no">👎 Didn't enjoy it</button><button id="skip">Didn't eat there</button></div></div>
 <p class="key"><span><i style="background:#cf2318"></i>Malls</span><span><i style="background:#0a5cff"></i>Hawker centres</span><span><i style="background:#14803c"></i>Coffee shops</span></p>
 <div class="row">
 <input id="find" type="search" list="venues" placeholder="Go to a mall, hawker centre or coffee shop" aria-label="Go to a mall, hawker centre or coffee shop"><datalist id="venues"></datalist>
@@ -71,14 +72,14 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 </div>
 <div class="row" id="only"><b id="onlyname"></b><button id="clear">Show everything nearby</button></div>
 <div class="row"><button class="go" id="openwheel">Spin for a cuisine</button><button id="any">Pick a stall for me</button></div>
-<div id="pick" hidden aria-live="polite"><h2 id="pname"></h2><p id="pwhere"></p><a class="btn" id="pmenu" target="_blank" rel="noopener">Menu</a> <a class="btn" id="pmap" target="_blank" rel="noopener">Open in Google Maps</a><div id="pvote"></div></div>
+<div id="pick" hidden aria-live="polite"><h2 id="pname"></h2><p id="pwhere"></p><a class="btn" id="pmenu" target="_blank" rel="noopener">Menu</a> <a class="btn" id="pmap" target="_blank" rel="noopener">Open in Google Maps</a></div>
 <h2>What do you feel like?</h2>
 <div id="cats"></div>
 <label class="check"><input type="checkbox" id="street"> Include other shops nearby</label>
 <h2 id="rtitle"></h2>
 <div id="results"></div>
 <button id="unhide" hidden></button>
-<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search. Thumbs up and down are counted anonymously and the totals are shown to everyone.</footer>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search. If you open a place in Google Maps, the app asks later whether you enjoyed it. Answers are counted anonymously, and totals show once a place has 10.</footer>
 </main>
 <dialog id="dlg" aria-labelledby="dlgt">
 <h2 id="dlgt">Cuisines near you</h2>
@@ -117,11 +118,12 @@ try { votes = JSON.parse(localStorage.getItem("eat-what-votes")) || {}; } catch 
 // Totals are shared through Firebase. This key is public by design; tools/vote-rules.json is what protects the votes.
 const DB = "https://eat-ffcd2-default-rtdb.asia-southeast1.firebasedatabase.app", APIKEY = "AIzaSyBfwIp9e_yOd6dXWNtHUOvVKZgE8IPhTn8";
 let counts = {}, voter = {sent: {}}, token = null, queue = Promise.resolve(); // voter: this browser's random ID and the votes the database has from it
+const ENOUGH = 10; // votes before a total is shown, so one or two people can't sink a place
 try { voter = JSON.parse(localStorage.getItem("eat-what-voter")) || voter; } catch {}
-const syncVotes = () => document.querySelectorAll(".vote").forEach(x => x.sync()); // the same stall can be in the list and the pick
-function keyOf(f) { // database keys can't hold names, so a 16-digit hash
+const tally = f => { const c = counts[keyOf(idOf(f))]; return c && c.up + c.down >= ENOUGH ? `👍 ${c.up} 👎 ${c.down}` : ""; };
+function keyOf(id) { // database keys can't hold names, so a 16-digit hash
   let a = 0x811c9dc5, b = 0x1b873593;
-  for (const ch of idOf(f)) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); b ^= b >>> 13; }
+  for (const ch of id) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); b ^= b >>> 13; }
   return [a, b].map(n => (n >>> 0).toString(16).padStart(8, "0")).join("");
 }
 async function call(url, body, method = body ? "POST" : "GET") {
@@ -141,8 +143,8 @@ async function signIn() {
   voter.uid = r.localId; voter.refresh = r.refreshToken; saveVoter();
   token = {id: r.idToken, until: Date.now() + 50 * 60e3};
 }
-async function share(f) {
-  const k = keyOf(f), now = votes[idOf(f)] || 0;
+async function share(id) {
+  const k = keyOf(id), now = votes[id] || 0;
   if (now === (voter.sent[k] || 0)) return;
   await signIn();
   for (let retry = 0; ; retry++) {
@@ -151,33 +153,37 @@ async function share(f) {
       if (now !== was) await call(`${DB}/.json?auth=${token.id}`, {[`counts/${k}/up`]: add(up), [`counts/${k}/down`]: add(down), [`votes/${voter.uid}/${k}`]: now || null}, "PATCH");
       if (now) voter.sent[k] = now; else delete voter.sent[k];
       const c = counts[k] || {up: 0, down: 0}; counts[k] = {up: c.up + up, down: c.down + down};
-      saveVoter(); syncVotes(); return;
+      saveVoter(); return;
     } catch (e) {
       if (e.status !== 401 || retry) throw e;
       voter.sent[k] = await call(`${DB}/votes/${voter.uid}/${k}.json?auth=${token.id}`) || 0; // an earlier reply was lost, so ask what it holds
     }
   }
 }
-// shortcut: fetches every total at once, split by area when thousands of stalls have votes
-call(DB + "/counts.json").then(c => { counts = c || {}; syncVotes(); }).catch(() => {}); // no totals, but voting still works
-function thumbs(f) {
-  return [[1, "👍", "Enjoyed "], [-1, "👎", "Didn't enjoy "]].map(([v, face, label]) => {
-    const b = el("button", face, {className: "vote"}), k = keyOf(f);
-    b.sync = () => {
-      const n = counts[k]?.[v === 1 ? "up" : "down"] || 0;
-      b.textContent = n ? `${face} ${n}` : face; b.setAttribute("aria-label", `${label}${f.name}, ${n} ${n === 1 ? "vote" : "votes"}`);
-      b.setAttribute("aria-pressed", votes[idOf(f)] === v);
-    };
-    b.sync();
-    b.onclick = () => {
-      if (votes[idOf(f)] === v) delete votes[idOf(f)]; else votes[idOf(f)] = v;
-      try { localStorage.setItem("eat-what-votes", JSON.stringify(votes)); } catch {}
-      syncVotes();
-      queue = queue.then(() => share(f)).catch(() => { $("status").textContent = "Your vote is saved on this phone, but couldn't be shared. Tap the thumb twice to try again."; });
-    };
-    return b;
-  });
+// Opening a place in Google Maps is the sign someone may eat there, so ask about it when they are next back in the app.
+const HALF_HOUR = 30 * 60e3, WEEK = 7 * 24 * 3600e3;
+let opened = [];
+try { opened = JSON.parse(localStorage.getItem("eat-what-opened")) || []; } catch {}
+const saveOpened = () => { try { localStorage.setItem("eat-what-opened", JSON.stringify(opened)); } catch {} };
+function visiting(f) { opened = [...opened.filter(o => o.id !== idOf(f)), {id: idOf(f), name: placeOf(f), at: Date.now()}].slice(-5); saveOpened(); }
+let asking = null;
+function ask() {
+  opened = opened.filter(o => Date.now() - o.at < WEEK); saveOpened();
+  asking = opened.find(o => Date.now() - o.at > HALF_HOUR) || null;
+  $("ask").hidden = !asking; if (asking) $("askq").textContent = `Did you eat at ${asking.name}?`;
 }
+const done = o => { opened = opened.filter(x => x !== o); saveOpened(); ask(); };
+function answer(v) {
+  const o = asking; $("ask").hidden = true;
+  votes[o.id] = v;
+  try { localStorage.setItem("eat-what-votes", JSON.stringify(votes)); } catch {}
+  queue = queue.then(() => share(o.id)).then(() => { $("status").textContent = "Thanks, your vote is in."; done(o); })
+    .catch(() => { $("status").textContent = "Your vote couldn't be sent. You'll be asked again next time."; });
+}
+$("yes").onclick = () => answer(1); $("no").onclick = () => answer(-1); $("skip").onclick = () => done(asking);
+// shortcut: fetches every total at once, split by area when thousands of stalls have votes
+const totals = () => call(DB + "/counts.json").then(c => { counts = c || {}; if (Object.values(counts).some(c => c.up + c.down >= ENOUGH)) draw(); }).catch(() => {}); // no totals, but voting still works
+document.addEventListener("visibilitychange", () => { if (!document.hidden) ask(); }); // phones keep the page open for days
 // Liked places are three times as likely, disliked ones only come up when nothing else is left.
 function pickFrom(list) {
   const ok = list.filter(f => votes[idOf(f)] !== -1);
@@ -227,10 +233,11 @@ const matching = groups => groups.map(g => ({...g, food: g.food.filter(f => cat 
 
 function item(f) {
   const li = el("li"), a = el("a", "", {href: mapUrl(f), target: "_blank", rel: "noopener"});
-  a.append(el("b", f.name), el("small", [about(f), f.venue ? "" : far(f.d)].filter(Boolean).join(", ")));
+  a.append(el("b", f.name), el("small", [about(f), f.venue ? "" : far(f.d), tally(f)].filter(Boolean).join(", ")));
+  a.onclick = () => visiting(f);
   const b = el("button", "Hide"); b.setAttribute("aria-label", "Hide " + f.name);
   b.onclick = () => { setHidden([...hidden, idOf(f)]); li.remove(); draw(true); };
-  li.append(a, ...thumbs(f), b);
+  li.append(a, b);
   if (hasMenu(f)) { const m = el("a", "Menu", {href: menuUrl(f), target: "_blank", rel: "noopener", className: "menu"}); m.setAttribute("aria-label", "Menu for " + f.name); b.before(m); }
   return li;
 }
@@ -273,8 +280,8 @@ function draw(keepList) {
 }
 function show(f) {
   $("pname").textContent = f.name;
-  $("pwhere").textContent = [about(f), f.venue && f.venue.name !== f.name ? f.venue.name : "", far(metres(here, f.venue || f))].filter(Boolean).join(", ");
-  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pmenu").hidden = !hasMenu(f); $("pvote").replaceChildren(...thumbs(f)); $("pick").hidden = false;
+  $("pwhere").textContent = [about(f), f.venue && f.venue.name !== f.name ? f.venue.name : "", far(metres(here, f.venue || f)), tally(f)].filter(Boolean).join(", ");
+  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pmenu").hidden = !hasMenu(f); $("pmap").onclick = () => visiting(f); $("pick").hidden = false;
   $("pick").scrollIntoView({block: "nearest", behavior: calm() ? "auto" : "smooth"});
 }
 function go(p, text) {
@@ -365,6 +372,7 @@ $("street").onchange = () => {
 };
 draw();
 locate();
+ask(); totals();
 }
 </script>
 </body>
