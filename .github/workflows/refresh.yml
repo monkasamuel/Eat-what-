@@ -24,7 +24,7 @@ jobs:
         continue-on-error: ${{ github.event_name == 'push' }}
       - if: steps.build.outcome == 'failure'
         run: git checkout -- data.js shops.js index.html
-      - run: mkdir site && cp index.html data.js shops.js site/
+      - run: mkdir site && cp index.html privacy.html manifest.webmanifest icon-192.png icon-512.png data.js shops.js site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: {path: site}

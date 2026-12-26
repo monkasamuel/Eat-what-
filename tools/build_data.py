@@ -257,7 +257,7 @@ def licences():
             if re.search(r"dormitor|\bcamp\b|prison|\bschool\b|air ?base|naval", a, re.I):
                 continue
             rows.append([name, shop, kind == "NEA Managed Foodstall", f"{m[1]} {capwords(m[2])}" if m else "", re.findall(r"#(B?\d{1,2}-[\dA-Z]{1,5})", a),
-                         r["postal_cd"], r["ref_no"][:-3]])
+                         r["postal_cd"], r["ref_no"]])
         assert len(rows) > 15000, "the register looks cut short"
         return rows
     return saved("sfa.json", download)
@@ -291,7 +291,7 @@ def overture():
                     rows.append([p["names"]["primary"], t.get("primary") or "", round(p["confidence"], 2), a.get("freeform") or "",
                                  a.get("postcode") or "", *g["geometry"]["coordinates"], "food_and_drink" in (t.get("hierarchy") or []),
                                  max((s.get("update_time") or "")[:10] for s in p["sources"] if s["dataset"] != "Overture"),
-                                 web_page(*(p.get("websites") or []), *(p.get("socials") or []))])
+                                 web_page(*(p.get("websites") or []), *(p.get("socials") or [])), g.get("id") or p["id"]])
         slim.write_text(json.dumps(rows, ensure_ascii=False), "utf-8")
         full.unlink()
         Path(f"{full}.state").unlink(missing_ok=True)
@@ -382,6 +382,11 @@ def is_stall(name, kind):
     return dish is not None and dish not in not_stalls and not CHAINS.search(name) and not re.search("bakery|cafe|donut|pastry", kind)
 
 
+def stall_id(source):
+    """A short ID for votes, from the licence number or the map's own ID, so it survives a change of name."""
+    return hashlib.sha256(source.encode()).hexdigest()[:10]
+
+
 def key(name, venue=""):
     """Spelling-insensitive form used to spot the same shop in two sources."""
     s = name.lower().replace(venue.lower(), " ") if venue else name.lower()
@@ -435,9 +440,9 @@ def drop_replaced(food):
 
 
 class Venue:
-    def __init__(self, name, kind, x, y, codes=(), outline=(), stalls=0, unit="", web="", addr="", blank=False, exact=True):
+    def __init__(self, name, kind, x, y, codes=(), outline=(), stalls=0, unit="", web="", addr="", blank=False, exact=True, sid=""):
         self.name, self.kind, self.x, self.y, self.stalls = name, kind, x, y, stalls
-        self.unit, self.web, self.addr, self.blank, self.exact = unit, web, addr, blank, exact
+        self.unit, self.web, self.addr, self.blank, self.exact, self.sid = unit, web, addr, blank, exact, sid
         self.codes, self.outline, self.food = set(codes), list(outline), {}
 
 
@@ -565,7 +570,7 @@ def main():
     # Not so for hawker stalls, which rarely update a listing, so those only go when something says they closed.
     year_ago = str(date.fromisoformat(max(p[8] for p in places)) - timedelta(days=365))
     closed, shut = closed_list(), set()
-    rows = [(title(p[0]), p[1], p[3], p[4], p[5], p[6], p[2], p[9], p[2] < 0.7 or p[8] < year_ago) for p in places
+    rows = [(title(p[0]), p[1], p[3], p[4], p[5], p[6], p[2], p[9], p[2] < 0.7 or p[8] < year_ago, stall_id(p[10])) for p in places
             if p[7] and p[2] >= 0.55 and not BAR.search(p[1])]
     for e in food:
         t = e["tags"]
@@ -574,7 +579,7 @@ def main():
                 continue
             kind = "food_court" if t.get("amenity") == "food_court" else t.get("cuisine") or t.get("shop") or t["amenity"]
             rows.append((title(t.get("name:en") or t["name"]), kind, t.get("addr:unit", ""), t.get("addr:postcode", ""), *point(e), 0.9,
-                         web_page(t.get("website"), t.get("contact:website"), t.get("contact:facebook")), False))
+                         web_page(t.get("website"), t.get("contact:website"), t.get("contact:facebook")), False, stall_id(f"osm {e['type']} {e['id']}")))
     names = {key(v.name) for v in venues}
 
     # Coffee shops and food courts outside malls and hawker centres, then every licensed stall.
@@ -591,12 +596,12 @@ def main():
             continue
         v = home(*at, code)
         if v and v.kind == 0:  # a mall's food court is one of the mall's places, and its stalls are listed there too
-            v.food.setdefault(key(name or "Food court"), [name or "Food court", C["Food court & kopitiam"], "Mixed stalls", "#" + units[0] if units else "", 1, "", True])
+            v.food.setdefault(key(name or "Food court"), [name or "Food court", C["Food court & kopitiam"], "Mixed stalls", "#" + units[0] if units else "", 1, "", True, stall_id(ref)])
         v = v or next((at_unit[code, u] for u in units if (code, u) in at_unit), None)
         if not v:
-            v = Venue(name or "Coffee shop", 2, *at, [code], unit=units[0] if units else "", addr=("Blk " if code in blocks else "") + addr, blank=not name, exact=False)
+            v = Venue(name or "Coffee shop", 2, *at, [code], unit=units[0] if units else "", addr=("Blk " if code in blocks else "") + addr, blank=not name, exact=False, sid=stall_id(ref))
             shops.append(v)
-        by_ref[ref] = v
+        by_ref[ref[:-3]] = v
         at_unit.update(((code, u), v) for u in units if v.kind == 2)
     at_block = defaultdict(list)
     for v in shops:
@@ -611,7 +616,7 @@ def main():
                 v.name, v.blank = name, False
 
     used = set()
-    for i, (name, kind, addr, code, x, y, conf, web, doubtful) in enumerate(rows):
+    for i, (name, kind, addr, code, x, y, conf, web, doubtful, sid) in enumerate(rows):
         if doubtful or kind != "food_court" and classify(name, "")[0] != C["Food court & kopitiam"] or NOT_FOOD.search(name) or len(name) > 70 or home(x, y, code):
             continue
         unit = unit_of(addr)
@@ -631,7 +636,7 @@ def main():
         block = re.search(r"\d+\w*", v.addr)
         if block and block[0].lower() not in v.name.lower():
             v.name += ", " + v.addr
-        v.food[base] = [v.name, C["Whole coffee shops"], "Budget meals: " + meals[id(v)] if meals.get(id(v)) else "Mixed stalls", "#" + v.unit if v.unit else "", 1, v.web, True]
+        v.food[base] = [v.name, C["Whole coffee shops"], "Budget meals: " + meals[id(v)] if meals.get(id(v)) else "Mixed stalls", "#" + v.unit if v.unit else "", 1, v.web, True, v.sid]
     venues += shops
 
     orphans = 0
@@ -643,7 +648,7 @@ def main():
             v = next((v for v in by_code.get(code, []) if v.kind), None) or at and min(centres, key=lambda v: metres(*at, v.x, v.y))
             v = v if v and (code in v.codes or metres(*at, v.x, v.y) < 150) else None
         else:
-            v = by_ref.get(ref) or next((at_unit[code, u] for u in units if (code, u) in at_unit), None) or at and home(*at, code) \
+            v = by_ref.get(ref[:-3]) or next((at_unit[code, u] for u in units if (code, u) in at_unit), None) or at and home(*at, code) \
                 or (at_block[code][0] if len(at_block[code]) == 1 else None)
         if not v:
             orphans += 1
@@ -654,7 +659,7 @@ def main():
             unit, (c, hint) = "#" + units[0] if units else "", classify(name, "", True)
             if v.kind == 2 and key(name) in v.food and CATS[c] in ("Drinks stalls", "Whole coffee shops", "Other stalls"):
                 continue  # the operator's own stall, under the coffee shop's name
-            v.food.setdefault(f"{key(name)}|{unit}", [name, c, hint, unit, 1, "", True])
+            v.food.setdefault(f"{key(name)}|{unit}", [name, c, hint, unit, 1, "", True, stall_id(ref)])
     print(f"register: {len(register)} licences, {lost} shops not located, {orphans} stalls without a listed coffee shop")
 
     def stall_in(name, kind, x, y, unit, code):
@@ -670,7 +675,7 @@ def main():
 
     moved_on = 0
     street = {}
-    for i, (name, kind, addr, code, x, y, conf, web, doubtful) in enumerate(rows):
+    for i, (name, kind, addr, code, x, y, conf, web, doubtful, sid) in enumerate(rows):
         if i in used or NOT_FOOD.search(name) or key(name) in names or len(name) > 70:
             continue
         unit = unit_of(addr)
@@ -695,7 +700,7 @@ def main():
                 else:
                     moved_on += 1
             elif same is None:
-                v.food[k if k not in v.food else f"{k}|{unit}"] = [name, c, hint, unit, conf, web, False]
+                v.food[k if k not in v.food else f"{k}|{unit}"] = [name, c, hint, unit, conf, web, False, sid]
             else:
                 old = v.food[same]
                 old[3], old[4] = old[3] or unit, max(old[4], conf)
@@ -703,7 +708,7 @@ def main():
                 if old[1] in (C["Other"], C["Other stalls"]):
                     old[1:3] = c, hint
         elif conf >= 0.75:
-            street.setdefault((key(name), round(x, 3), round(y, 3)), [name, c, hint, round(y, 5), round(x, 5), web])
+            street.setdefault((key(name), round(x, 3), round(y, 3)), [name, c, hint, round(y, 5), round(x, 5), web, sid])
 
     print("on closed.txt:", sorted(shut), "\nhawker units with a newer tenant:", moved_on, "\nmall units with a newer tenant:", sum(drop_replaced(v.food) for v in venues if v.kind == 0))
     doubles = [d for v in venues for d in merge_doubles(v)]
@@ -729,12 +734,12 @@ def main():
     venues.sort(key=lambda v: v.name.lower())
     dump = lambda rs: "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rs) + "\n]"
     head = "// Generated by tools/build_data.py from Overture Maps (CDLA-Permissive 2.0), OpenStreetMap (ODbL), SFA, HDB, NEA and GovTech.\n"
-    foods = [[i, *f[:4], f[5]] for i, v in enumerate(venues) for f in sorted(v.food.values(), key=lambda f: f[0].lower())]
+    foods = [[i, *f[:4], f[5], f[7]] for i, v in enumerate(venues) for f in sorted(v.food.values(), key=lambda f: f[0].lower())]
     (ROOT / "data.js").write_text(
         head + f"const CATS = {json.dumps(CATS)};\nconst STALLS_FROM = {STALLS_FROM}; // groups from here on are hawker and coffee shop stalls\n// name, 0 mall / 1 hawker centre / 2 coffee shop, lat, lon, official stall count\n"
         f"const VENUES = {dump([v.name, v.kind, round(v.y, 5), round(v.x, 5), v.stalls] for v in venues)};\n"
-        f"// venue, name, cuisine, sells, unit, web page\nconst FOOD = {dump(foods)};\n", "utf-8")
-    (ROOT / "shops.js").write_text(head + f"// name, cuisine, sells, lat, lon, web page\nconst SHOPS = {dump(street.values())};\n", "utf-8")
+        f"// venue, name, cuisine, sells, unit, web page, ID\nconst FOOD = {dump(foods)};\n", "utf-8")
+    (ROOT / "shops.js").write_text(head + f"// name, cuisine, sells, lat, lon, web page, ID\nconst SHOPS = {dump(street.values())};\n", "utf-8")
     # Phones keep files for a while. A new address for new data stops an old copy being used with a newer page.
     page = (ROOT / "index.html").read_text("utf-8")
     for f in ("data.js", "shops.js"):
@@ -747,6 +752,8 @@ def main():
     print(len(street), "elsewhere;", {CATS[c]: k for c, k in Counter(f[2] for f in foods).most_common()})
     # Self-check: a broken source or match rule shows up as one of these falling short.
     size = {v.name: len(v.food) for v in venues}
+    ids = [f[6] for f in foods + list(street.values())]
+    assert len(set(ids)) == len(ids) and all(re.fullmatch("[0-9a-f]{10}", i) for i in ids), Counter(ids).most_common(3)
     assert size["VivoCity"] > 80 and size["ION Orchard"] > 50, (size["VivoCity"], size["ION Orchard"])
     assert len(register) > 15000 and len(shops) > 900 and len(centres) >= 115 and len(foods) > 8000
     assert is_closed("Privé Café", "x", [("prive", "")]) and not is_closed("Privet", "x", [("prive", "")])
@@ -765,7 +772,7 @@ def main():
     assert not one("Ah Tai Chicken Rice", "Tian Tian Chicken Rice") and not one("Chicken Rice", "Ah Tai Chicken Rice") and not one("Stall 12 Rice", "Stall 13 Rice")
     assert not one("Sushi Express", "Delibow Express", "Other stalls") and not one("Saizeriya - Marina Square", "Kuofu Marina Square", "Other") and one("Boon Kuang Fishball Noodle", "Boon Kwang Fishball Noodle")
     test = Venue("x", 1, 0, 0)
-    test.food = {n: [n, C["Chicken rice"], "", u, 1, "", lic] for n, u, lic in (("Ah Tai Chicken Rice", "#01-07", True), ("Ah Tai Hainanese Chicken Rice", "", False), ("Ah Tai Rice", "#01-09", False))}
+    test.food = {n: [n, C["Chicken rice"], "", u, 1, "", lic, n] for n, u, lic in (("Ah Tai Chicken Rice", "#01-07", True), ("Ah Tai Hainanese Chicken Rice", "", False), ("Ah Tai Rice", "#01-09", False))}
     assert len(merge_doubles(test)) == 1 and len(test.food) == 2
     assert licence_name("DRINKS STALL") == "Drinks stall" and licence_name("BIG FAMILY") == "Big Family"
     assert classify("Tian Tian Hainanese Chicken Rice", "")[1] == "Chicken rice" and classify("X", "thai_restaurant") == (C["Thai"], "Thai")

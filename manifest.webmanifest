@@ -1,0 +1,18 @@
+{
+  "id": "/Eat-what-/",
+  "name": "Eat what",
+  "short_name": "Eat what",
+  "description": "Find food around you in Singapore, or let the wheel decide.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#cf2318",
+  "theme_color": "#cf2318",
+  "categories": ["food", "lifestyle"],
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

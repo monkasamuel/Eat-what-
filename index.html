@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <title>Eat what</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#cf2318">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous">
@@ -79,7 +83,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <h2 id="rtitle"></h2>
 <div id="results"></div>
 <button id="unhide" hidden></button>
-<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search. If you open a place in Google Maps, the app asks later whether you enjoyed it. Answers are counted anonymously, and totals show once a place has 10.</footer>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search. If you open a place in Google Maps, the app asks later whether you enjoyed it. Answers are counted anonymously, and totals show once a place has 10. <a href="privacy.html">Privacy</a></footer>
 </main>
 <dialog id="dlg" aria-labelledby="dlgt">
 <h2 id="dlgt">Cuisines near you</h2>
@@ -89,7 +93,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <div class="row"><button class="go" id="spin">Spin</button><button id="see" hidden>Show me the stalls</button><button id="shut">Close</button></div>
 </dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous"></script>
-<script src="data.js?v=eecbe2b114"></script>
+<script src="data.js?v=a50b9e2a41"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -101,7 +105,7 @@ const NOT_A_MEAL = ["Cafe & bakery", "Dessert", "Bubble tea & drinks", "Dessert 
 const NOT_ON_WHEEL = [...NOT_A_MEAL, ...["Other", "Food court & kopitiam", "Other stalls", "Whole coffee shops"].map(c => CATS.indexOf(c))];
 
 const venues = VENUES.map(([name, kind, lat, lon, stalls]) => ({name, kind, lat, lon, stalls, food: []}));
-for (const [v, name, cat, sells, unit, web] of FOOD) venues[v].food.push({name, cat, sells, unit, web, venue: venues[v]});
+for (const [v, name, cat, sells, unit, web, id] of FOOD) venues[v].food.push({id, name, cat, sells, unit, web, venue: venues[v]});
 let shops = null;                       // loaded only when asked for
 let here = {lat: 1.2931, lon: 103.8520}; // City Hall, until we know better
 let cat = null, only = null;
@@ -110,7 +114,7 @@ let cat = null, only = null;
 const KEY = "makan-v2";
 let hidden = [];
 try { hidden = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
-const idOf = f => f.name + "|" + (f.venue ? f.venue.name : f.lat + "," + f.lon);
+const oldId = f => f.name + "|" + (f.venue ? f.venue.name : f.lat + "," + f.lon);
 const setHidden = h => { hidden = h; try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} };
 
 let votes = {};
@@ -120,12 +124,8 @@ const DB = "https://eat-ffcd2-default-rtdb.asia-southeast1.firebasedatabase.app"
 let counts = {}, voter = {sent: {}}, token = null, queue = Promise.resolve(); // voter: this browser's random ID and the votes the database has from it
 const ENOUGH = 10; // votes before a total is shown, so one or two people can't sink a place
 try { voter = JSON.parse(localStorage.getItem("eat-what-voter")) || voter; } catch {}
-const tally = f => { const c = counts[keyOf(idOf(f))]; return c && c.up + c.down >= ENOUGH ? `👍 ${c.up} 👎 ${c.down}` : ""; };
-function keyOf(id) { // database keys can't hold names, so a 16-digit hash
-  let a = 0x811c9dc5, b = 0x1b873593;
-  for (const ch of id) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); b ^= b >>> 13; }
-  return [a, b].map(n => (n >>> 0).toString(16).padStart(8, "0")).join("");
-}
+const tally = f => { const c = counts[keyOf(f.id)]; return c && c.up + c.down >= ENOUGH ? `👍 ${c.up} 👎 ${c.down}` : ""; };
+const keyOf = id => id.padStart(16, "0"); // the length tools/vote-rules.json expects
 async function call(url, body, method = body ? "POST" : "GET") {
   const r = await fetch(url, {method, body: body && JSON.stringify(body), headers: body ? {"Content-Type": "application/json"} : {}, signal: AbortSignal.timeout(15000)});
   if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), {status: r.status});
@@ -163,9 +163,9 @@ async function share(id) {
 // Opening a place in Google Maps is the sign someone may eat there, so ask about it when they are next back in the app.
 const HALF_HOUR = 30 * 60e3, WEEK = 7 * 24 * 3600e3;
 let opened = [];
-try { opened = JSON.parse(localStorage.getItem("eat-what-opened")) || []; } catch {}
+try { opened = (JSON.parse(localStorage.getItem("eat-what-opened")) || []).filter(o => /^[0-9a-f]{10}$/.test(o.id)); } catch {}
 const saveOpened = () => { try { localStorage.setItem("eat-what-opened", JSON.stringify(opened)); } catch {} };
-function visiting(f) { opened = [...opened.filter(o => o.id !== idOf(f)), {id: idOf(f), name: placeOf(f), at: Date.now()}].slice(-5); saveOpened(); }
+function visiting(f) { opened = [...opened.filter(o => o.id !== f.id), {id: f.id, name: placeOf(f), at: Date.now()}].slice(-5); saveOpened(); }
 let asking = null;
 function ask() {
   opened = opened.filter(o => Date.now() - o.at < WEEK); saveOpened();
@@ -186,8 +186,8 @@ const totals = () => call(DB + "/counts.json").then(c => { counts = c || {}; if 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) ask(); }); // phones keep the page open for days
 // Liked places are three times as likely, disliked ones only come up when nothing else is left.
 function pickFrom(list) {
-  const ok = list.filter(f => votes[idOf(f)] !== -1);
-  return any((ok.length ? ok : list).flatMap(f => votes[idOf(f)] === 1 ? [f, f, f] : [f]));
+  const ok = list.filter(f => votes[f.id] !== -1);
+  return any((ok.length ? ok : list).flatMap(f => votes[f.id] === 1 ? [f, f, f] : [f]));
 }
 
 const map = L.map("map", {zoomControl: false, preferCanvas: true}).setView([here.lat, here.lon], 15);
@@ -219,7 +219,7 @@ const about = f => [f.sells || (/^Other/.test(CATS[f.cat]) ? "" : CATS[f.cat]), 
 
 // Everything in reach, as groups: one per venue, plus one for street shops. Ignores the cuisine choice.
 function nearby() {
-  const r = +$("radius").value, hid = new Set(hidden), keep = f => !hid.has(idOf(f));
+  const r = +$("radius").value, hid = new Set(hidden), keep = f => !hid.has(f.id) && !hid.has(oldId(f)); // oldId: places hidden before stalls had IDs
   if (only) return [{venue: only, d: metres(here, only), food: only.food.filter(keep)}];
   const out = venues.map(v => ({venue: v, d: metres(here, v), food: v.food})).filter(g => g.d <= r)
     .sort((a, b) => a.d - b.d).map(g => ({...g, food: g.food.filter(keep)}));
@@ -236,7 +236,7 @@ function item(f) {
   a.append(el("b", f.name), el("small", [about(f), f.venue ? "" : far(f.d), tally(f)].filter(Boolean).join(", ")));
   a.onclick = () => visiting(f);
   const b = el("button", "Hide"); b.setAttribute("aria-label", "Hide " + f.name);
-  b.onclick = () => { setHidden([...hidden, idOf(f)]); li.remove(); draw(true); };
+  b.onclick = () => { setHidden([...hidden, f.id]); li.remove(); draw(true); };
   li.append(a, b);
   if (hasMenu(f)) { const m = el("a", "Menu", {href: menuUrl(f), target: "_blank", rel: "noopener", className: "menu"}); m.setAttribute("aria-label", "Menu for " + f.name); b.before(m); }
   return li;
@@ -365,8 +365,8 @@ $("find").onchange = () => {
 };
 $("street").onchange = () => {
   if (shops || !$("street").checked) return draw();
-  const s = el("script", "", {src: "shops.js?v=fbecf10bb0"});
-  s.onload = () => { shops = SHOPS.map(([name, cat, sells, lat, lon, web]) => ({name, cat, sells, lat, lon, web})); draw(); };
+  const s = el("script", "", {src: "shops.js?v=ba50121a7c"});
+  s.onload = () => { shops = SHOPS.map(([name, cat, sells, lat, lon, web, id]) => ({id, name, cat, sells, lat, lon, web})); draw(); };
   s.onerror = () => { s.remove(); $("street").checked = false; $("status").textContent = "Couldn't load the other shops. Try again."; };
   document.head.append(s);
 };

@@ -33,7 +33,7 @@ f.onload = async () => { try {
   offline = true; $("no").click(); await wait(100); ok("an unsent vote is asked again", /couldn't be sent/.test($("status").textContent) && L.getItem("eat-what-opened").includes(went));
   offline = false; back(); $("yes").click(); await wait(100);
   const p = sent.filter(x => x[0] === "PATCH").map(x => Object.values(x[2]).map(y => y?.[".sv"]?.increment ?? y).join());
-  ok("one vote is sent, then the question goes", p.join("|") === "1,0,1" && $("ask").hidden && L.getItem("eat-what-opened") === "[]" && /^counts\/[0-9a-f]{16}\/up$/.test(Object.keys(sent.find(x => x[0] === "PATCH")[2])[0]));
+  ok("one vote is sent, then the question goes", p.join("|") === "1,0,1" && $("ask").hidden && L.getItem("eat-what-opened") === "[]" && /^counts\/0{6}[0-9a-f]{10}\/up$/.test(Object.keys(sent.find(x => x[0] === "PATCH")[2])[0]));
   $("any").click(); $("pmap").click(); later(9 * 24 * 3600e3); back(); ok("old visits are forgotten", $("ask").hidden);
   ok("one vote shows no total", !/👍/.test($("results").textContent));
   w.Date.now = clock; for (const k of ["votes", "voter", "opened"]) L.removeItem("eat-what-" + k);
@@ -58,6 +58,8 @@ f.onload = async () => { try {
   $("street").click(); await wait(1500); const b = total(); ok("street shops add more", b > a);
   $("radius").value = "500"; $("radius").onchange(); ok("smaller distance, fewer places", total() < b);
   $("find").value = "zzzz"; $("find").onchange(); ok("unknown place explained", $("status").textContent.includes("zzzz"));
+  const man = await (await window.fetch("manifest.webmanifest")).json();
+  ok("can be installed, with a privacy page", d.querySelector("link[rel=manifest]") && (await Promise.all([...man.icons.map(i => i.src), "privacy.html"].map(u => window.fetch(u)))).every(x => x.ok));
   ok("no sideways scroll", d.documentElement.scrollWidth <= 400);
 } catch (e) { ok("threw " + e.stack, false); } ok("finished", true); };
 f.src = "index.html";
