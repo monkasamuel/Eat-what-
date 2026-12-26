@@ -17,10 +17,18 @@ f.onload = async () => { try {
   $("find").value = "Blk 644 Hougang Avenue 8"; $("find").onchange(); ok("HDB coffee shop is listed", /644|hougang/i.test($("onlyname").textContent) && total() > 0);
   $("find").value = "Maxwell Food Centre"; $("find").onchange();
   ok("search shows only that centre", d.querySelectorAll("#results details").length === 1 && $("onlyname").textContent === "Maxwell Food Centre");
-  const before = total(); d.querySelector("#results li button").click();
+  const before = total(); d.querySelector("#results li button:last-child").click();
   ok("hide removes a stall", total() === before - 1 && !$("unhide").hidden);
   $("unhide").click(); ok("bring back restores it", total() === before);
   $("any").click(); ok("random stall", !$("pick").hidden && $("pmap").href.includes("Maxwell"));
+  $("pvote").children[1].click(); const bad = $("pname").textContent;
+  const mine = [...d.querySelectorAll("#results li")].filter(li => li.querySelector("b").textContent === bad && li.querySelectorAll(".vote")[1].getAttribute("aria-pressed") === "true");
+  ok("thumbs down shows in the list and is saved", mine.length === 1 && f.contentWindow.localStorage.getItem("eat-what-votes").includes(bad));
+  const lis = [...d.querySelectorAll("#results li")], keep = lis.find(li => li !== mine[0] && /rice|noodle/i.test(li.textContent)).querySelector("b").textContent;
+  for (const li of lis) if (li.querySelector("b").textContent !== keep) { const b = li.querySelectorAll(".vote")[1]; if (b.getAttribute("aria-pressed") !== "true") b.click(); }
+  let same = true; for (let i = 0; i < 15; i++) { $("any").click(); same &&= $("pname").textContent === keep; }
+  ok("disliked stalls are not picked", same);
+  f.contentWindow.localStorage.removeItem("eat-what-votes");
   ok("hawker stalls have no menu link", $("pmenu").hidden && !d.querySelector("#results .menu"));
   $("openwheel").click(); const slices = d.querySelectorAll("#wheel text"), names = () => [...d.querySelectorAll("#wheel text")].map(s => s.textContent);
   ok("wheel has the nearby cuisines", slices.length > 5 && slices.length <= d.querySelectorAll("#cats button").length - 1);

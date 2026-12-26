@@ -39,7 +39,8 @@ li a{flex:1;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywh
 li a:hover b{text-decoration:underline}
 li small{display:block;font-size:14px}
 li a.menu{flex:none;font-size:14px;text-decoration:underline;padding:12px 6px}
-li button{border:0;font-size:14px;font-weight:400;background:none;padding:6px}
+.vote{min-width:40px}#pvote{display:flex;justify-content:center;gap:8px;margin-top:10px}#pvote .vote{font-size:20px;min-width:56px;background:#fff;border-color:#241004}#panel .vote[aria-pressed=true]{background:#1f5fbf}
+li button{border:0;font-size:14px;font-weight:400;padding:6px}li button:not([aria-pressed=true]){background:none}li .vote:not([aria-pressed=true]){opacity:.65}
 #pick{background:#fffdf2;color:#241004;border:5px solid #241004;border-radius:8px;padding:14px;text-align:center}
 #pick h2{color:var(--red);font-size:26px;overflow-wrap:anywhere}
 #pick .btn{display:inline-flex;align-items:center;margin-top:10px;text-decoration:none;background:#fff;color:#241004;border-color:#241004}
@@ -69,7 +70,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 </div>
 <div class="row" id="only"><b id="onlyname"></b><button id="clear">Show everything nearby</button></div>
 <div class="row"><button class="go" id="openwheel">Spin for a cuisine</button><button id="any">Pick a stall for me</button></div>
-<div id="pick" hidden aria-live="polite"><h2 id="pname"></h2><p id="pwhere"></p><a class="btn" id="pmenu" target="_blank" rel="noopener">Menu</a> <a class="btn" id="pmap" target="_blank" rel="noopener">Open in Google Maps</a></div>
+<div id="pick" hidden aria-live="polite"><h2 id="pname"></h2><p id="pwhere"></p><a class="btn" id="pmenu" target="_blank" rel="noopener">Menu</a> <a class="btn" id="pmap" target="_blank" rel="noopener">Open in Google Maps</a><div id="pvote"></div></div>
 <h2>What do you feel like?</h2>
 <div id="cats"></div>
 <label class="check"><input type="checkbox" id="street"> Include other shops nearby</label>
@@ -109,6 +110,26 @@ let hidden = [];
 try { hidden = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
 const idOf = f => f.name + "|" + (f.venue ? f.venue.name : f.lat + "," + f.lon);
 const setHidden = h => { hidden = h; try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} };
+
+let votes = {};
+try { votes = JSON.parse(localStorage.getItem("eat-what-votes")) || {}; } catch {}
+function thumbs(f) {
+  return [[1, "👍", "Enjoyed "], [-1, "👎", "Didn't enjoy "]].map(([v, face, label]) => {
+    const b = el("button", face, {className: "vote"}); b.setAttribute("aria-label", label + f.name);
+    b.sync = () => b.setAttribute("aria-pressed", votes[idOf(f)] === v); b.sync();
+    b.onclick = () => {
+      if (votes[idOf(f)] === v) delete votes[idOf(f)]; else votes[idOf(f)] = v;
+      try { localStorage.setItem("eat-what-votes", JSON.stringify(votes)); } catch {}
+      document.querySelectorAll(".vote").forEach(x => x.sync()); // the same stall can be in the list and the pick
+    };
+    return b;
+  });
+}
+// Liked places are three times as likely, disliked ones only come up when nothing else is left.
+function pickFrom(list) {
+  const ok = list.filter(f => votes[idOf(f)] !== -1);
+  return any((ok.length ? ok : list).flatMap(f => votes[idOf(f)] === 1 ? [f, f, f] : [f]));
+}
 
 const map = L.map("map", {zoomControl: false, preferCanvas: true}).setView([here.lat, here.lon], 15);
 map.attributionControl.setPrefix(false); // the OneMap credit itself is required by its terms
@@ -156,7 +177,7 @@ function item(f) {
   a.append(el("b", f.name), el("small", [about(f), f.venue ? "" : far(f.d)].filter(Boolean).join(", ")));
   const b = el("button", "Hide"); b.setAttribute("aria-label", "Hide " + f.name);
   b.onclick = () => { setHidden([...hidden, idOf(f)]); li.remove(); draw(true); };
-  li.append(a, b);
+  li.append(a, ...thumbs(f), b);
   if (hasMenu(f)) { const m = el("a", "Menu", {href: menuUrl(f), target: "_blank", rel: "noopener", className: "menu"}); m.setAttribute("aria-label", "Menu for " + f.name); b.before(m); }
   return li;
 }
@@ -200,7 +221,7 @@ function draw(keepList) {
 function show(f) {
   $("pname").textContent = f.name;
   $("pwhere").textContent = [about(f), f.venue && f.venue.name !== f.name ? f.venue.name : "", far(metres(here, f.venue || f))].filter(Boolean).join(", ");
-  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pmenu").hidden = !hasMenu(f); $("pick").hidden = false;
+  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pmenu").hidden = !hasMenu(f); $("pvote").replaceChildren(...thumbs(f)); $("pick").hidden = false;
   $("pick").scrollIntoView({block: "nearest", behavior: calm() ? "auto" : "smooth"});
 }
 function go(p, text) {
@@ -269,7 +290,7 @@ $("wstalls").onclick = () => { stalls = true; openWheel(); };
 $("wrest").onclick = () => { stalls = false; openWheel(); };
 $("any").onclick = () => { // a random pick should be a meal, unless they chose otherwise or nothing else is here
   const all = matching(nearby()).flatMap(g => g.food), meals = all.filter(f => !NOT_A_MEAL.includes(f.cat));
-  show(any(cat === null && meals.length ? meals : all));
+  show(pickFrom(cat === null && meals.length ? meals : all));
 };
 $("near").onclick = locate;
 $("clear").onclick = () => { only = null; draw(); };
