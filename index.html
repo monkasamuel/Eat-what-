@@ -34,8 +34,8 @@ details{background:var(--card);border-radius:8px;margin-bottom:8px}
 summary{padding:12px;font-weight:800}
 summary span{font-weight:400;font-size:14px;display:block;padding-left:17px}
 ul{list-style:none;margin:0;padding:0 12px 8px}
-li{display:flex;align-items:center;gap:4px;border-top:1px solid color-mix(in srgb,var(--line) 30%,transparent)}
-li a{flex:1;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywhere}
+li{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;border-top:1px solid color-mix(in srgb,var(--line) 30%,transparent)}
+li a{flex:1 1 110px;color:inherit;text-decoration:none;padding:9px 0;overflow-wrap:anywhere}
 li a:hover b{text-decoration:underline}
 li small{display:block;font-size:14px}
 li a.menu{flex:none;font-size:14px;text-decoration:underline;padding:12px 6px}
@@ -77,7 +77,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <h2 id="rtitle"></h2>
 <div id="results"></div>
 <button id="unhide" hidden></button>
-<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search.</footer>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search. Thumbs up and down are counted anonymously and the totals are shown to everyone.</footer>
 </main>
 <dialog id="dlg" aria-labelledby="dlgt">
 <h2 id="dlgt">Cuisines near you</h2>
@@ -113,14 +113,66 @@ const setHidden = h => { hidden = h; try { localStorage.setItem(KEY, JSON.string
 
 let votes = {};
 try { votes = JSON.parse(localStorage.getItem("eat-what-votes")) || {}; } catch {}
+// Totals are shared through Firebase. This key is public by design; tools/vote-rules.json is what protects the votes.
+const DB = "https://eat-ffcd2-default-rtdb.asia-southeast1.firebasedatabase.app", APIKEY = "AIzaSyBfwIp9e_yOd6dXWNtHUOvVKZgE8IPhTn8";
+let counts = {}, voter = {sent: {}}, token = null, queue = Promise.resolve(); // voter: this browser's random ID and the votes the database has from it
+try { voter = JSON.parse(localStorage.getItem("eat-what-voter")) || voter; } catch {}
+const syncVotes = () => document.querySelectorAll(".vote").forEach(x => x.sync()); // the same stall can be in the list and the pick
+function keyOf(f) { // database keys can't hold names, so a 16-digit hash
+  let a = 0x811c9dc5, b = 0x1b873593;
+  for (const ch of idOf(f)) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); b ^= b >>> 13; }
+  return [a, b].map(n => (n >>> 0).toString(16).padStart(8, "0")).join("");
+}
+async function call(url, body, method = body ? "POST" : "GET") {
+  const r = await fetch(url, {method, body: body && JSON.stringify(body), headers: body ? {"Content-Type": "application/json"} : {}, signal: AbortSignal.timeout(15000)});
+  if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), {status: r.status});
+  return r.json();
+}
+const saveVoter = () => { try { localStorage.setItem("eat-what-voter", JSON.stringify(voter)); } catch {} };
+async function signIn() {
+  if (token && token.until > Date.now()) return;
+  let r;
+  if (voter.refresh) try {
+    r = await call("https://securetoken.googleapis.com/v1/token?key=" + APIKEY, {grant_type: "refresh_token", refresh_token: voter.refresh});
+    r = {idToken: r.id_token, refreshToken: r.refresh_token, localId: r.user_id};
+  } catch (e) { if (e.status !== 400) throw e; } // 400: that ID is gone, so start a new one
+  if (!r) { r = await call("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + APIKEY, {returnSecureToken: true}); voter.sent = {}; }
+  voter.uid = r.localId; voter.refresh = r.refreshToken; saveVoter();
+  token = {id: r.idToken, until: Date.now() + 50 * 60e3};
+}
+async function share(f) {
+  const k = keyOf(f), now = votes[idOf(f)] || 0;
+  if (now === (voter.sent[k] || 0)) return;
+  await signIn();
+  for (let retry = 0; ; retry++) {
+    const was = voter.sent[k] || 0, up = (now === 1) - (was === 1), down = (now === -1) - (was === -1), add = n => ({".sv": {increment: n}});
+    try {
+      if (now !== was) await call(`${DB}/.json?auth=${token.id}`, {[`counts/${k}/up`]: add(up), [`counts/${k}/down`]: add(down), [`votes/${voter.uid}/${k}`]: now || null}, "PATCH");
+      if (now) voter.sent[k] = now; else delete voter.sent[k];
+      const c = counts[k] || {up: 0, down: 0}; counts[k] = {up: c.up + up, down: c.down + down};
+      saveVoter(); syncVotes(); return;
+    } catch (e) {
+      if (e.status !== 401 || retry) throw e;
+      voter.sent[k] = await call(`${DB}/votes/${voter.uid}/${k}.json?auth=${token.id}`) || 0; // an earlier reply was lost, so ask what it holds
+    }
+  }
+}
+// shortcut: fetches every total at once, split by area when thousands of stalls have votes
+call(DB + "/counts.json").then(c => { counts = c || {}; syncVotes(); }).catch(() => {}); // no totals, but voting still works
 function thumbs(f) {
   return [[1, "👍", "Enjoyed "], [-1, "👎", "Didn't enjoy "]].map(([v, face, label]) => {
-    const b = el("button", face, {className: "vote"}); b.setAttribute("aria-label", label + f.name);
-    b.sync = () => b.setAttribute("aria-pressed", votes[idOf(f)] === v); b.sync();
+    const b = el("button", face, {className: "vote"}), k = keyOf(f);
+    b.sync = () => {
+      const n = counts[k]?.[v === 1 ? "up" : "down"] || 0;
+      b.textContent = n ? `${face} ${n}` : face; b.setAttribute("aria-label", `${label}${f.name}, ${n} ${n === 1 ? "vote" : "votes"}`);
+      b.setAttribute("aria-pressed", votes[idOf(f)] === v);
+    };
+    b.sync();
     b.onclick = () => {
       if (votes[idOf(f)] === v) delete votes[idOf(f)]; else votes[idOf(f)] = v;
       try { localStorage.setItem("eat-what-votes", JSON.stringify(votes)); } catch {}
-      document.querySelectorAll(".vote").forEach(x => x.sync()); // the same stall can be in the list and the pick
+      syncVotes();
+      queue = queue.then(() => share(f)).catch(() => { $("status").textContent = "Your vote is saved on this phone, but couldn't be shared. Tap the thumb twice to try again."; });
     };
     return b;
   });

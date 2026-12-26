@@ -21,14 +21,24 @@ f.onload = async () => { try {
   ok("hide removes a stall", total() === before - 1 && !$("unhide").hidden);
   $("unhide").click(); ok("bring back restores it", total() === before);
   $("any").click(); ok("random stall", !$("pick").hidden && $("pmap").href.includes("Maxwell"));
-  $("pvote").children[1].click(); const bad = $("pname").textContent;
+  const sent = []; f.contentWindow.fetch = async (u, o) => { // a stand-in, so tests never touch the real votes
+    sent.push([o.method, u, o.body && JSON.parse(o.body)]);
+    return {ok: true, json: async () => /signUp/.test(u) ? {idToken: "t", refreshToken: "r", localId: "u1"} : {}}; };
+  $("pvote").children[0].click(); await wait(100); const shown = $("pvote").children[0].textContent;
+  $("pvote").children[1].click(); await wait(100); const moved = $("pvote").children[0].textContent + $("pvote").children[1].textContent;
+  $("pvote").children[1].click(); await wait(100);
+  const p = sent.filter(x => x[0] === "PATCH").map(x => Object.values(x[2]).map(y => y?.[".sv"]?.increment ?? y).join());
+  ok("votes are sent as up, switched, undone", p.join("|") === "1,0,1|-1,1,-1|0,-1," && /\d$/.test(shown) && /\d$/.test(moved) && Object.keys(sent.find(x => x[0] === "PATCH")[2])[0].match(/^counts\/[0-9a-f]{16}\/up$/));
+  f.contentWindow.fetch = async () => { throw new Error("offline"); };
+  $("pvote").children[1].click(); await wait(100); ok("a vote made offline is kept and explained", /couldn't be shared/.test($("status").textContent) && $("pvote").children[1].getAttribute("aria-pressed") === "true");
+  const bad = $("pname").textContent;
   const mine = [...d.querySelectorAll("#results li")].filter(li => li.querySelector("b").textContent === bad && li.querySelectorAll(".vote")[1].getAttribute("aria-pressed") === "true");
   ok("thumbs down shows in the list and is saved", mine.length === 1 && f.contentWindow.localStorage.getItem("eat-what-votes").includes(bad));
   const lis = [...d.querySelectorAll("#results li")], keep = lis.find(li => li !== mine[0] && /rice|noodle/i.test(li.textContent)).querySelector("b").textContent;
   for (const li of lis) if (li.querySelector("b").textContent !== keep) { const b = li.querySelectorAll(".vote")[1]; if (b.getAttribute("aria-pressed") !== "true") b.click(); }
   let same = true; for (let i = 0; i < 15; i++) { $("any").click(); same &&= $("pname").textContent === keep; }
   ok("disliked stalls are not picked", same);
-  f.contentWindow.localStorage.removeItem("eat-what-votes");
+  f.contentWindow.localStorage.removeItem("eat-what-votes"); f.contentWindow.localStorage.removeItem("eat-what-voter");
   ok("hawker stalls have no menu link", $("pmenu").hidden && !d.querySelector("#results .menu"));
   $("openwheel").click(); const slices = d.querySelectorAll("#wheel text"), names = () => [...d.querySelectorAll("#wheel text")].map(s => s.textContent);
   ok("wheel has the nearby cuisines", slices.length > 5 && slices.length <= d.querySelectorAll("#cats button").length - 1);

@@ -1,0 +1,27 @@
+{
+  "rules": {
+    "counts": {
+      ".read": true,
+      "$stall": {
+        ".write": "auth != null && $stall.matches(/^[0-9a-f]{16}$/) && newData.child('up').val() === (data.child('up').exists() ? data.child('up').val() : 0) + (newData.parent().parent().child('votes').child(auth.uid).child($stall).val() === 1 ? 1 : 0) - (root.child('votes').child(auth.uid).child($stall).val() === 1 ? 1 : 0) && newData.child('down').val() === (data.child('down').exists() ? data.child('down').val() : 0) + (newData.parent().parent().child('votes').child(auth.uid).child($stall).val() === -1 ? 1 : 0) - (root.child('votes').child(auth.uid).child($stall).val() === -1 ? 1 : 0)",
+        "up": {
+          ".validate": "newData.isNumber()"
+        },
+        "down": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "votes": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$stall": {
+          ".write": "auth != null && auth.uid === $uid && $stall.matches(/^[0-9a-f]{16}$/) && (newData.val() === null || newData.val() === 1 || newData.val() === -1) && newData.parent().parent().parent().child('counts').child($stall).child('up').val() === (root.child('counts').child($stall).child('up').exists() ? root.child('counts').child($stall).child('up').val() : 0) + (newData.val() === 1 ? 1 : 0) - (data.val() === 1 ? 1 : 0) && newData.parent().parent().parent().child('counts').child($stall).child('down').val() === (root.child('counts').child($stall).child('down').exists() ? root.child('counts').child($stall).child('down').val() : 0) + (newData.val() === -1 ? 1 : 0) - (data.val() === -1 ? 1 : 0)"
+        }
+      }
+    }
+  }
+}
