@@ -21,11 +21,14 @@ f.onload = async () => { try {
   ok("hide removes a stall", total() === before - 1 && !$("unhide").hidden);
   $("unhide").click(); ok("bring back restores it", total() === before);
   $("any").click(); ok("random stall", !$("pick").hidden && $("pmap").href.includes("Maxwell"));
-  ok("every stall has a menu link", $("pmenu").href.startsWith("http") && [...d.querySelectorAll("#results li")].every(li => /^https?:/.test(li.querySelector(".menu").href)));
+  ok("hawker stalls have no menu link", $("pmenu").hidden && !d.querySelector("#results .menu"));
   $("openwheel").click(); const slices = d.querySelectorAll("#wheel text"), names = () => [...d.querySelectorAll("#wheel text")].map(s => s.textContent);
   ok("wheel has the nearby cuisines", slices.length > 5 && slices.length <= d.querySelectorAll("#cats button").length - 1);
   ok("no drinks or desserts on the wheel", ![...slices].some(s => /dessert|\btea|cafe|drink/i.test(s.textContent)));
   $("find").value = "Tampines 1"; $("find").onchange(); $("clear").click();
+  chip("Japanese").click(); $("any").click();
+  ok("restaurants have a menu link", !$("pmenu").hidden && /^https?:/.test($("pmenu").href) && [...d.querySelectorAll("#results li")].every(li => /^https?:/.test(li.querySelector(".menu").href)));
+  chip("Anything").click();
   $("openwheel").click(); const hawker = names(); $("wrest").click(); const rest = names();
   ok("hawker and restaurant wheels are separate", hawker.length > 3 && rest.length > 3 && !hawker.some(x => rest.includes(x)));
   ok("no drinks or desserts on either", ![...hawker, ...rest].some(x => /dessert|\btea|cafe|drink/i.test(x)));

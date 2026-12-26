@@ -76,7 +76,7 @@ dialog .row{justify-content:center}#wset{margin-top:12px}
 <h2 id="rtitle"></h2>
 <div id="results"></div>
 <button id="unhide" hidden></button>
-<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. Menu opens the shop's own page if we have one, or a Google search.</footer>
+<footer>Shop data from Overture Maps, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, the Singapore Food Agency's licence register, NEA and HDB (data.gov.sg). Budget meals from <a href="https://www.gowhere.gov.sg/budgetmeal/" target="_blank" rel="noopener">BudgetMealGoWhere</a> under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>. What each place sells is worked out from its name and listing, so some will be wrong, closed or missing. For restaurants and shops, Menu opens the shop's own page if we have one, or a Google search.</footer>
 </main>
 <dialog id="dlg" aria-labelledby="dlgt">
 <h2 id="dlgt">Cuisines near you</h2>
@@ -133,6 +133,7 @@ const placeOf = f => f.venue?.name === f.name ? f.name : `${f.name} ${f.venue ? 
 const mapUrl = f => f.venue
   ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${placeOf(f)} Singapore`)
   : `https://www.google.com/maps/search/${encodeURIComponent(f.name)}/@${f.lat},${f.lon},18z`;
+const hasMenu = f => f.cat < STALLS_FROM;  // hawker and coffee shop stalls rarely have one online
 const menuUrl = f => f.web || "https://www.google.com/search?q=" + encodeURIComponent(`${placeOf(f)} menu`);
 const about = f => [f.sells || (/^Other/.test(CATS[f.cat]) ? "" : CATS[f.cat]), f.unit].filter(Boolean).join(", ");
 
@@ -155,8 +156,9 @@ function item(f) {
   a.append(el("b", f.name), el("small", [about(f), f.venue ? "" : far(f.d)].filter(Boolean).join(", ")));
   const b = el("button", "Hide"); b.setAttribute("aria-label", "Hide " + f.name);
   b.onclick = () => { setHidden([...hidden, idOf(f)]); li.remove(); draw(true); };
-  const m = el("a", "Menu", {href: menuUrl(f), target: "_blank", rel: "noopener", className: "menu"}); m.setAttribute("aria-label", "Menu for " + f.name);
-  li.append(a, m, b); return li;
+  li.append(a, b);
+  if (hasMenu(f)) { const m = el("a", "Menu", {href: menuUrl(f), target: "_blank", rel: "noopener", className: "menu"}); m.setAttribute("aria-label", "Menu for " + f.name); b.before(m); }
+  return li;
 }
 function draw(keepList) {
   const groups = nearby(), shown = matching(groups), count = {};
@@ -198,7 +200,7 @@ function draw(keepList) {
 function show(f) {
   $("pname").textContent = f.name;
   $("pwhere").textContent = [about(f), f.venue && f.venue.name !== f.name ? f.venue.name : "", far(metres(here, f.venue || f))].filter(Boolean).join(", ");
-  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pick").hidden = false;
+  $("pmap").href = mapUrl(f); $("pmenu").href = menuUrl(f); $("pmenu").hidden = !hasMenu(f); $("pick").hidden = false;
   $("pick").scrollIntoView({block: "nearest", behavior: calm() ? "auto" : "smooth"});
 }
 function go(p, text) {
