@@ -5,6 +5,7 @@ Shops listed in closed.txt are left out."""
 import hashlib, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from difflib import SequenceMatcher
 from math import cos, hypot, radians
 from pathlib import Path
 from string import capwords
@@ -440,6 +441,60 @@ class Venue:
         self.codes, self.outline, self.food = set(codes), list(outline), {}
 
 
+PLAIN_WORDS = set("the and of by at in sg singapore food foods stall kitchen restaurant cafe house corner delight delights cuisine cooked local traditional "
+                  "famous original authentic special hainanese teochew hokkien cantonese hakka chinese muslim halal pte ltd kee ji "
+                  "ang mo kio batok bedok bishan bugis bukit changi choa chu kang clementi geylang hougang jurong kallang katong marina merah novena "
+                  "orchard panjang pasir ris payoh punggol queenstown seletar sembawang sengkang serangoon tampines timah toa woodlands yishun "
+                  "north south east west central square point street road avenue lorong plaza singapura century hong kong whampoa mall city market".split())
+
+
+def own_words(name):
+    """The words that are this stall's own name, without dishes, places and filler: 'Ah Tai Hainanese Chicken Rice' -> ah, tai."""
+    for _, rx, _ in STALL_WORDS:
+        name = rx.sub(" ", name)
+    return [w for w in re.findall(r"[a-z]+", name.lower().replace("'", "").replace("\u2019", "")) if w not in PLAIN_WORDS]
+
+
+def same_stall(a, b):
+    """Whether two entries at one place are one stall. Entries are [name, cuisine, hint, unit, ...]."""
+    if key(a[0]) == key(b[0]):
+        return True
+    vague = (C["Other"], C["Other stalls"])
+    if a[1] != b[1] and a[1] not in vague and b[1] not in vague:
+        return False
+    if re.findall(r"\d+", a[0]) and re.findall(r"\d+", b[0]) and re.findall(r"\d+", a[0]) != re.findall(r"\d+", b[0]):
+        return False
+    first = [re.findall(r"[a-z]+", re.sub(r"\bthe\b|['\u2019]", "", n[0].lower()))[:1] for n in (a, b)]
+    x, y = own_words(a[0]), own_words(b[0])
+    if not x or not y:
+        return False
+    if first[0] == first[1] and (set(x) <= set(y) or set(y) <= set(x)):
+        both = set(x) & set(y)
+        return len("".join(both)) >= (5 if len(both) > 1 else 6)
+    x, y = "".join(x), "".join(y)
+    return min(len(x), len(y)) >= 6 and SequenceMatcher(None, x, y).ratio() >= 0.85  # Boon Kuang, Boon Kwang
+
+
+def merge_doubles(v):
+    """Joins map listings to the stall they describe. Never two licensed stalls, nor two different units.
+    In a coffee shop every stall has the shop's unit, so there the unit says nothing."""
+    joined = []
+    for k, a in list(v.food.items()):
+        if a[6]:
+            continue
+        fits = [b for b in v.food.values() if b is not a and (v.kind == 2 or not (a[3] and b[3]) or a[3] == b[3]) and same_stall(a, b)]
+        fits = [b for b in fits if b[6]] or fits
+        if len(fits) != 1:  # none, or no way to tell which
+            continue
+        b = fits[0]
+        joined.append((v.name, a[0], a[3], b[0], b[3]))
+        if b[1] in (C["Other"], C["Other stalls"]):
+            b[1:3] = a[1:3]
+        b[0], b[3], b[4], b[5] = b[0] if b[6] else max(a[0], b[0], key=len), b[3] or a[3], max(a[4], b[4]), b[5] or a[5]
+        del v.food[k]
+    return joined
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # shop names include Chinese, which a Windows log file rejects
     RAW.mkdir(exist_ok=True)
@@ -596,8 +651,10 @@ def main():
         if v.kind == 2:
             v.stalls += 1
         if name and not is_closed(name, v.name, closed):
-            unit = "#" + units[0] if units else ""
-            v.food.setdefault(f"{key(name)}|{unit}", [name, *classify(name, "", True), unit, 1, "", True])
+            unit, (c, hint) = "#" + units[0] if units else "", classify(name, "", True)
+            if v.kind == 2 and key(name) in v.food and CATS[c] in ("Drinks stalls", "Whole coffee shops", "Other stalls"):
+                continue  # the operator's own stall, under the coffee shop's name
+            v.food.setdefault(f"{key(name)}|{unit}", [name, c, hint, unit, 1, "", True])
     print(f"register: {len(register)} licences, {lost} shops not located, {orphans} stalls without a listed coffee shop")
 
     def stall_in(name, kind, x, y, unit, code):
@@ -628,8 +685,9 @@ def main():
         if v:
             k = key(name, v.name)
             # The same shop often appears with and without a suffix, e.g. "Jollibee" and "Jollibee Waterway Point".
-            same = next((o for o in v.food if o == k or min(len(o), len(k)) >= 5 and (o.startswith(k) or k.startswith(o))), None)
             unit = "#" + unit if unit else ""
+            same = next((o for o, f in v.food.items() if (v.kind == 2 or not (unit and f[3]) or unit == f[3])
+                         and (o == k or min(len(o), len(k)) >= 5 and (o.startswith(k) or k.startswith(o)))), None)
             now = v.kind == 1 and unit and next((f for f in v.food.values() if f[3] == unit and f[6]), None)
             if same is None and now:  # a hawker unit holds one stall, and the register says who is there now
                 if now[1] == c:
@@ -637,7 +695,7 @@ def main():
                 else:
                     moved_on += 1
             elif same is None:
-                v.food[k] = [name, c, hint, unit, conf, web, False]
+                v.food[k if k not in v.food else f"{k}|{unit}"] = [name, c, hint, unit, conf, web, False]
             else:
                 old = v.food[same]
                 old[3], old[4] = old[3] or unit, max(old[4], conf)
@@ -648,6 +706,26 @@ def main():
             street.setdefault((key(name), round(x, 3), round(y, 3)), [name, c, hint, round(y, 5), round(x, 5), web])
 
     print("on closed.txt:", sorted(shut), "\nhawker units with a newer tenant:", moved_on, "\nmall units with a newer tenant:", sum(drop_replaced(v.food) for v in venues if v.kind == 0))
+    doubles = [d for v in venues for d in merge_doubles(v)]
+    print("same stall listed twice:", len(doubles))
+    # Elsewhere there is only the pin: a listing goes if a similar name stands within 40 m, in a stall list or on the street.
+    grid, kept, cell = defaultdict(list), {}, lambda x, y: (round(x / .0005), round(y / .0005))
+    for v in venues:
+        if v.kind:
+            grid[cell(v.x, v.y)] += [(v.x, v.y, f) for f in v.food.values()]
+    for k, f in sorted(street.items(), key=lambda kf: -len(kf[1][0])):
+        x, y = f[4], f[3]
+        a = [*f[:3], ""]
+        i, j = cell(x, y)
+        twin = next((b for dx in (-1, 0, 1) for dy in (-1, 0, 1) for bx, by, b in grid[i + dx, j + dy] if metres(x, y, bx, by) < 40 and same_stall(a, b)), None)
+        if twin:
+            doubles.append(("elsewhere", f[0], "", twin[0], twin[3]))
+        else:
+            kept[k] = f
+            grid[i, j].append((x, y, a))
+    street = {k: f for k, f in street.items() if k in kept}
+    print("with those elsewhere:", len(doubles))
+    (RAW / "doubles.json").write_text(json.dumps(doubles, ensure_ascii=False, indent=0), "utf-8")
     venues.sort(key=lambda v: v.name.lower())
     dump = lambda rs: "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rs) + "\n]"
     head = "// Generated by tools/build_data.py from Overture Maps (CDLA-Permissive 2.0), OpenStreetMap (ODbL), SFA, HDB, NEA and GovTech.\n"
@@ -682,6 +760,13 @@ def main():
     assert page.count("?v=") == 2 and is_stall("Ah Huat Prawn Noodle", "restaurant") and not is_stall("KFC", "fast_food_restaurant") and not is_stall("Toast Box", "cafe")
     assert trade_name("TAN AH KOW", "TAN AH KOW") == "" and trade_name("DUCK RICE", "TAN AH KOW") == "Duck Rice" and trade_name("Ah Kow (Mr 3)", "X") == "Ah Kow" and trade_name("DUCKRICE@GMAIL.COM", "X") == ""
     assert not [f for f in foods if re.search(r"\w@[\w-]+\.\w", str(f[1]))], "an email address is in the data"
+    one = lambda a, b, c="Chicken rice", d="Chicken rice": same_stall([a, C[c]], [b, C[d]])
+    assert one("Ah Tai Hainanese Chicken Rice", "Ah Tai Chicken Rice") and one("En Hiang", "Eng Hiang Beverages", "Other stalls", "Drinks stalls")
+    assert not one("Ah Tai Chicken Rice", "Tian Tian Chicken Rice") and not one("Chicken Rice", "Ah Tai Chicken Rice") and not one("Stall 12 Rice", "Stall 13 Rice")
+    assert not one("Sushi Express", "Delibow Express", "Other stalls") and not one("Saizeriya - Marina Square", "Kuofu Marina Square", "Other") and one("Boon Kuang Fishball Noodle", "Boon Kwang Fishball Noodle")
+    test = Venue("x", 1, 0, 0)
+    test.food = {n: [n, C["Chicken rice"], "", u, 1, "", lic] for n, u, lic in (("Ah Tai Chicken Rice", "#01-07", True), ("Ah Tai Hainanese Chicken Rice", "", False), ("Ah Tai Rice", "#01-09", False))}
+    assert len(merge_doubles(test)) == 1 and len(test.food) == 2
     assert licence_name("DRINKS STALL") == "Drinks stall" and licence_name("BIG FAMILY") == "Big Family"
     assert classify("Tian Tian Hainanese Chicken Rice", "")[1] == "Chicken rice" and classify("X", "thai_restaurant") == (C["Thai"], "Thai")
 
